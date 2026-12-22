@@ -1,0 +1,327 @@
+// Copyright 2026 The half-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The type `f16`: a binary16 float of IEEE 754, with 5 bits of exponent and 10 of digits.
+
+use crate::convert::{f16_bits_of_f32, f16_bits_of_f64, f32_bits_of_f16, f64_bits_of_f16};
+use core::cmp::Ordering;
+use core::num::MaybeNan;
+use core::ops::{Add, Div, Mul, Neg, Sub};
+
+/// a binary16 float of IEEE 754, with 5 bits of exponent and 10 of digits. A contract sees its bit pattern as `bits`.
+#[derive(Clone, Copy)]
+pub struct f16 {
+    bits: u16,
+}
+
+/// Whether a pattern is a number, so not a NaN.
+#[inline]
+const fn is_number(h: u16) -> bool
+    ensures { result ≡ specs.is_number 31744 h }
+{
+    (h & 0x7FFF) <= 0x7C00
+}
+
+/// The place of a number in the order of values. Both zeros have the same.
+#[inline]
+const fn key(h: u16) -> u32
+    ensures { result ≡ specs.key h }
+{
+    let x = h as u32;
+    if x >= 0x8000 { 0x1_0000 - x } else { 0x8000 + x }
+}
+
+/// The place of a pattern in the total order of IEEE 754.
+#[inline]
+const fn total_key(h: u16) -> u32
+    ensures { result ≡ specs.total_key h }
+{
+    let x = h as u32;
+    if x >= 0x8000 { 0xFFFF - x } else { 0x8000 + x }
+}
+
+#[inline]
+const fn less(a: u16, b: u16) -> bool
+    ensures { result ≡ specs.less 31744 a b }
+{
+    is_number(a) && is_number(b) && key(a) < key(b)
+}
+
+#[inline]
+const fn equal(a: u16, b: u16) -> bool
+    ensures { result ≡ specs.equal 31744 a b }
+{
+    is_number(a) && is_number(b) && key(a) == key(b)
+}
+
+impl f16 {
+    /// Positive zero.
+    pub const ZERO: f16 = f16 { bits: 0 };
+    /// Negative zero.
+    pub const NEG_ZERO: f16 = f16 { bits: 0x8000 };
+    /// One.
+    pub const ONE: f16 = f16 { bits: 0x3C00 };
+    /// Minus one.
+    pub const NEG_ONE: f16 = f16 { bits: 0xBC00 };
+    /// Positive infinity.
+    pub const INFINITY: f16 = f16 { bits: 0x7C00 };
+    /// Negative infinity.
+    pub const NEG_INFINITY: f16 = f16 { bits: 0xFC00 };
+    /// A quiet NaN.
+    pub const NAN: f16 = f16 { bits: 0x7E00 };
+    /// The largest finite value.
+    pub const MAX: f16 = f16 { bits: 0x7BFF };
+    /// The smallest finite value, the negative of `MAX`.
+    pub const MIN: f16 = f16 { bits: 0xFBFF };
+    /// The least positive normal value.
+    pub const MIN_POSITIVE: f16 = f16 { bits: 0x0400 };
+    /// The least positive value, which is subnormal.
+    pub const MIN_POSITIVE_SUBNORMAL: f16 = f16 { bits: 1 };
+    /// The distance from one to the next value above it.
+    pub const EPSILON: f16 = f16 { bits: 0x1400 };
+
+    /// The value with this bit pattern.
+    #[inline]
+    pub const fn from_bits(bits: u16) -> f16
+        ensures { result.bits ≡ bits }
+    {
+        f16 { bits }
+    }
+
+    /// The bit pattern.
+    #[inline]
+    pub const fn to_bits(self) -> u16
+        ensures { result ≡ self.bits }
+    {
+        self.bits
+    }
+
+    /// The nearest value to an `f32`, ties to even. Too large a value gives infinity, and a NaN stays a NaN with its
+    /// sign, quiet, and as many of its first payload bits as fit.
+    #[inline]
+    pub fn from_f32(value: f32) -> f16
+        ensures { specs.F16OfF32 (specs.of_f32 value) result.bits }
+    {
+        f16 { bits: f16_bits_of_f32(value.to_bits()) }
+    }
+
+    /// The same for an `f64`, rounded once, straight from it.
+    #[inline]
+    pub fn from_f64(value: f64) -> f16
+        ensures { specs.F16OfF64 (specs.of_f64 value) result.bits }
+    {
+        f16 { bits: f16_bits_of_f64(value.to_bits()) }
+    }
+
+    /// The same value as an `f32`, which holds every value exactly. A NaN stays a NaN with its sign and payload, quiet.
+    #[inline]
+    pub fn to_f32(self) -> f32
+        ensures { specs.F32OfF16 self.bits (specs.of_f32 result) }
+    {
+        f32::from_bits(f32_bits_of_f16(self.bits))
+    }
+
+    /// The same value as an `f64`.
+    #[inline]
+    pub fn to_f64(self) -> f64
+        ensures { specs.F64OfF16 self.bits (specs.of_f64 result) }
+    {
+        f64::from_bits(f64_bits_of_f16(self.bits))
+    }
+
+    /// The same as `from_f32`, which is `const` here too.
+    #[inline]
+    pub fn from_f32_const(value: f32) -> f16
+        ensures { specs.F16OfF32 (specs.of_f32 value) result.bits }
+    {
+        f16::from_f32(value)
+    }
+
+    /// The same as `from_f64`, which is `const` here too.
+    #[inline]
+    pub fn from_f64_const(value: f64) -> f16
+        ensures { specs.F16OfF64 (specs.of_f64 value) result.bits }
+    {
+        f16::from_f64(value)
+    }
+
+    /// The same as `to_f32`, which is `const` here too.
+    #[inline]
+    pub fn to_f32_const(self) -> f32
+        ensures { specs.F32OfF16 self.bits (specs.of_f32 result) }
+    {
+        self.to_f32()
+    }
+
+    /// The same as `to_f64`, which is `const` here too.
+    #[inline]
+    pub fn to_f64_const(self) -> f64
+        ensures { specs.F64OfF16 self.bits (specs.of_f64 result) }
+    {
+        self.to_f64()
+    }
+
+    /// Whether this is a NaN.
+    #[inline]
+    pub const fn is_nan(self) -> bool
+        ensures { result ≡ ltb 31744 (self.bits % 32768) }
+    {
+        (self.bits & 0x7FFF) > 0x7C00
+    }
+
+    /// Whether this is an infinity of either sign.
+    #[inline]
+    pub const fn is_infinite(self) -> bool
+        ensures { result ≡ eqb (self.bits % 32768) 31744 }
+    {
+        (self.bits & 0x7FFF) == 0x7C00
+    }
+
+    /// Whether this is neither infinite nor a NaN.
+    #[inline]
+    pub const fn is_finite(self) -> bool
+        ensures { result ≡ ltb (self.bits % 32768) 31744 }
+    {
+        (self.bits & 0x7FFF) < 0x7C00
+    }
+
+    /// Whether this is finite, not zero and not subnormal.
+    #[inline]
+    pub const fn is_normal(self) -> bool
+        ensures { result ≡ (leb 1024 (self.bits % 32768) && ltb (self.bits % 32768) 31744) }
+    {
+        let m = self.bits & 0x7FFF;
+        m >= 0x0400 && m < 0x7C00
+    }
+
+    /// Whether the sign bit is clear, as it is for positive zero and some NaNs.
+    #[inline]
+    pub const fn is_sign_positive(self) -> bool
+        ensures { result ≡ ltb self.bits 32768 }
+    {
+        self.bits < 0x8000
+    }
+
+    /// Whether the sign bit is set.
+    #[inline]
+    pub const fn is_sign_negative(self) -> bool
+        ensures { result ≡ leb 32768 self.bits }
+    {
+        self.bits >= 0x8000
+    }
+
+    /// This magnitude with the sign of `sign`, also for NaNs.
+    #[inline]
+    pub const fn copysign(self, sign: f16) -> f16
+        ensures { result.bits ≡ self.bits % 32768 + cond (leb 32768 sign.bits) 32768 0 }
+    {
+        let s = if sign.bits >= 0x8000 { 0x8000 } else { 0 };
+        f16 { bits: (self.bits & 0x7FFF) + s }
+    }
+
+    /// Where this falls in the total order of IEEE 754: by sign, then by value, with NaNs at both ends.
+    #[inline]
+    pub fn total_cmp(&self, other: &f16) -> Ordering
+        ensures { result ≡ specs.cmp_keys (specs.total_key self.now.bits) (specs.total_key other.now.bits) }
+    {
+        total_key(self.bits).cmp(&total_key(other.bits))
+    }
+}
+
+impl PartialEq for f16 {
+    ghost eq = { λ x y. specs.equal 31744 x.bits y.bits };
+    ghost laws = { specs.equal_by 31744 (λ (x : Self). x.bits) };
+
+    #[inline]
+    fn eq(&self, other: &f16) -> bool {
+        equal(self.bits, other.bits)
+    }
+}
+
+impl PartialOrd for f16 {
+    ghost partial_cmp = { λ x y. specs.compare 31744 x.bits y.bits };
+    ghost laws = { specs.order_by 31744 (λ (x : Self). x.bits) };
+
+    #[inline]
+    fn partial_cmp(&self, other: &f16) -> Option<Ordering> {
+        let (a, b) = (self.bits, other.bits);
+        if less(a, b) {
+            Some(Ordering::Less)
+        } else if less(b, a) {
+            Some(Ordering::Greater)
+        } else if equal(a, b) {
+            Some(Ordering::Equal)
+        } else {
+            None
+        }
+    }
+}
+
+impl Neg for f16 {
+    type Output = f16;
+
+    ghost gives = { λ x result. result.bits ≡ cond (leb 32768 x.bits) (x.bits - 32768) (x.bits + 32768) };
+
+    #[inline]
+    fn neg(self) -> f16 {
+        let b = self.bits;
+        f16 { bits: if b >= 0x8000 { b - 0x8000 } else { b + 0x8000 } }
+    }
+}
+
+impl From<f16> for f32 {
+    ghost from_gives = { λ x result. specs.F32OfF16 x.bits (specs.of_f32 result) };
+
+    #[inline]
+    fn from(value: f16) -> f32 {
+        value.to_f32()
+    }
+}
+
+impl From<f16> for f64 {
+    ghost from_gives = { λ x result. specs.F64OfF16 x.bits (specs.of_f64 result) };
+
+    #[inline]
+    fn from(value: f16) -> f64 {
+        value.to_f64()
+    }
+}
+
+// Arithmetic is done in f32 and rounded once to f16, as the Rust crate does it. Its result is tested, not proved;
+// what is proved is that it ends, without a precondition, also when the f32 result is a NaN.
+
+impl Add for f16 {
+    type Output = f16;
+
+    #[inline]
+    fn add(self, other: f16) -> f16 {
+        f16 { bits: f16_bits_of_f32((MaybeNan::<f32>::new(self.to_f32()) + MaybeNan::<f32>::new(other.to_f32())).to_bits()) }
+    }
+}
+
+impl Sub for f16 {
+    type Output = f16;
+
+    #[inline]
+    fn sub(self, other: f16) -> f16 {
+        f16 { bits: f16_bits_of_f32((MaybeNan::<f32>::new(self.to_f32()) - MaybeNan::<f32>::new(other.to_f32())).to_bits()) }
+    }
+}
+
+impl Mul for f16 {
+    type Output = f16;
+
+    #[inline]
+    fn mul(self, other: f16) -> f16 {
+        f16 { bits: f16_bits_of_f32((MaybeNan::<f32>::new(self.to_f32()) * MaybeNan::<f32>::new(other.to_f32())).to_bits()) }
+    }
+}
+
+impl Div for f16 {
+    type Output = f16;
+
+    #[inline]
+    fn div(self, other: f16) -> f16 {
+        f16 { bits: f16_bits_of_f32((MaybeNan::<f32>::new(self.to_f32()) / MaybeNan::<f32>::new(other.to_f32())).to_bits()) }
+    }
+}

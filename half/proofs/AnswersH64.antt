@@ -1,0 +1,134 @@
+-- Copyright 2026 The half-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod AnswersH64 ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, bit_and, bit_or, cond, eqb, false, inl, inr, leb, ltb, not, refl, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌,
+    ◌<◌, ◌^◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.half.crate.needs use
+    convert-f16_bits_of_f64-cast-result-then-e-le1008-goal,
+    convert-f16_bits_of_f64-overflow_add-result-then-e-eq2047-goal,
+    convert-f16_bits_of_f64-overflow_add-result-then-e-le1008-goal,
+    convert-f16_bits_of_f64-returns-goal,
+    convert-f16_bits_of_f64-returns-then-e-eq2047-goal,
+    convert-f16_bits_of_f64-returns-then-e-ge1039-goal,
+    convert-f16_bits_of_f64-returns-then-e-le1008-goal,
+    convert-f16_bits_of_f64-returns-then-e-lt998-goal
+from Rattle.half.crate.proofs.NarrowH64 use
+    fields-h64, h64-finish, h64-huge, h64-normal, h64-normal-bound, h64-small, h64-small-bound, h64-tiny
+from Rattle.half.specs use Nearest, half_even, magnitude
+from native.Bits use bit_and-two-pow-sub-one, bit_or-lt-two-pow, two-pow-le-two-pow, two-pow-pos
+from native.Nat use mod-lt
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- The fields of the f32, as the contract names them.
+pub split-h64 : (x a e man : ℕ) → x < 2 ^ 64 → a ≡ bit_and x 9223372036854775807 → e ≡ a / 2 ^ 52 → man ≡ bit_and a 4503599627370495
+    → (a ≡ x % 2 ^ 63) × (e ≡ x % 2 ^ 63 / 4503599627370496) × (man ≡ x % 2 ^ 52) × (man ≡ x % 2 ^ 63 % 4503599627370496)
+split-h64 x a e man below a-is e-is man-is =
+  let f = fields-h64 x below in
+  let a2 : a ≡ x % 2 ^ 63 = a-is ∙ f.1 in
+  let man2 : man ≡ x % 2 ^ 52 = man-is ∙ ap (λ v. bit_and v 4503599627370495) a2 ∙ f.2 in
+  (a2, e-is ∙ ap (λ v. v / 2 ^ 52) a2, man2, man2 ∙ omega)
+
+pub h64-sign-below : (x sign : ℕ) → x < 2 ^ 64 → sign ≡ bit_and (x / 2 ^ 48) 32768 → sign ≤ 32768
+h64-sign-below x sign below is = omega (is ∙ (fields-h64 x below).0)
+
+pub convert-f16_bits_of_f64-overflow_add-result-then-e-eq2047 {𝓁} : convert-f16_bits_of_f64-overflow_add-result-then-e-eq2047-goal {𝓁}
+convert-f16_bits_of_f64-overflow_add-result-then-e-eq2047 known =
+  let p = split-h64 known.args.x known.a.result known.e.result known.man.result known.ranges.x known.a.is known.e.is known.man.is in
+  let q : known.if-man-eq0.quiet < 1024 =
+    elim known.if-man-eq0.branch [ | inl way ↦ omega way.quiet-is | inr way ↦ omega way.quiet-is ] in
+  let o : bit_or known.if-man-eq0.quiet (known.man.result / 2 ^ 42) < 2 ^ 10 =
+    bit_or-lt-two-pow 10 known.if-man-eq0.quiet (known.man.result / 2 ^ 42) q (omega p.2) in
+  omega (o, h64-sign-below known.args.x known.sign.result known.ranges.x known.sign.is)
+
+pub convert-f16_bits_of_f64-returns-then-e-eq2047 {𝓁} : convert-f16_bits_of_f64-returns-then-e-eq2047-goal {𝓁}
+convert-f16_bits_of_f64-returns-then-e-eq2047 known =
+  let p = split-h64 known.args.x known.a.result known.e.result known.man.result known.ranges.x known.a.is known.e.is known.man.is in
+  let q : known.if-man-eq0.quiet ≡ cond (eqb (known.args.x % 2 ^ 63) 9218868437227405312) 0 512 =
+    elim known.if-man-eq0.branch [
+      | inl way ↦ grind (way.quiet-is, way.if-man-eq0.is, p.1, p.3, known.if-e-eq2047.is)
+      | inr way ↦ grind (way.quiet-is, way.if-man-eq0.is, p.1, p.3, known.if-e-eq2047.is)
+    ]
+  in
+  let digits : bit_or known.if-man-eq0.quiet (known.man.result / 2 ^ 42)
+      ≡ bit_or (cond (eqb (known.args.x % 2 ^ 63) 9218868437227405312) 0 512) (known.args.x % 2 ^ 52 / 2 ^ 42) =
+    ap (λ v. bit_or v (known.man.result / 2 ^ 42)) q
+      ∙ ap (λ v. bit_or (cond (eqb (known.args.x % 2 ^ 63) 9218868437227405312) 0 512) (v / 2 ^ 42)) p.2
+  in
+  let o : bit_or known.if-man-eq0.quiet (known.man.result / 2 ^ 42) < 2 ^ 10 =
+    bit_or-lt-two-pow 10 known.if-man-eq0.quiet (known.man.result / 2 ^ 42)
+      (elim known.if-man-eq0.branch [ | inl way ↦ omega way.quiet-is | inr way ↦ omega way.quiet-is ]) (omega p.2) in
+  h64-finish known.args.x known.sign.result (31744 + bit_or known.if-man-eq0.quiet (known.man.result / 2 ^ 42))
+    ((known.sign.result + 31744) + bit_or known.if-man-eq0.quiet (known.man.result / 2 ^ 42)) known.ranges.x known.sign.is
+    omega (omega o) (λ fin. absurd (omega (p.1, fin, known.if-e-eq2047.is))) (λ big. ap (λ v. 31744 + v) digits)
+
+pub convert-f16_bits_of_f64-returns-then-e-ge1039 {𝓁} : convert-f16_bits_of_f64-returns-then-e-ge1039-goal {𝓁}
+convert-f16_bits_of_f64-returns-then-e-ge1039 known =
+  let p = split-h64 known.args.x known.a.result known.e.result known.man.result known.ranges.x known.a.is known.e.is known.man.is in
+  h64-finish known.args.x known.sign.result 31744 (known.sign.result + 31744) known.ranges.x known.sign.is refl omega
+    (λ fin. h64-huge (known.args.x % 2 ^ 63) (omega (p.1, known.if-e-ge1039.is)))
+    (λ big. absurd (omega (p.1, big, known.if-e-eq2047.is)))
+
+pub convert-f16_bits_of_f64-returns-then-e-lt998 {𝓁} : convert-f16_bits_of_f64-returns-then-e-lt998-goal {𝓁}
+convert-f16_bits_of_f64-returns-then-e-lt998 known =
+  let p = split-h64 known.args.x known.a.result known.e.result known.man.result known.ranges.x known.a.is known.e.is known.man.is in
+  h64-finish known.args.x known.sign.result 0 known.sign.result known.ranges.x known.sign.is omega omega
+    (λ fin. h64-tiny (known.args.x % 2 ^ 63) (omega (p.1, known.if-e-lt998.is)))
+    (λ big. absurd (omega (p.1, big, known.if-e-lt998.is)))
+
+-- The rounded digits of a value in the range of subnormal f16s.
+pub h64-small-digits : (x e man r : ℕ) → e ≡ x % 2 ^ 63 / 4503599627370496 → man ≡ x % 2 ^ 63 % 4503599627370496
+    → r ≡ half_even (man + 4503599627370496) (2 ^ (1051 - e))
+    → r ≡ half_even (x % 2 ^ 63 % 4503599627370496 + 4503599627370496) (2 ^ (1051 - x % 2 ^ 63 / 4503599627370496))
+h64-small-digits x e man r e-is man-is r-is =
+  r-is ∙ ap (λ v. half_even (v + 4503599627370496) (2 ^ (1051 - e))) man-is
+    ∙ ap (λ v. half_even (x % 2 ^ 63 % 4503599627370496 + 4503599627370496) (2 ^ (1051 - v))) e-is
+
+pub convert-f16_bits_of_f64-cast-result-then-e-le1008 {𝓁} : convert-f16_bits_of_f64-cast-result-then-e-le1008-goal {𝓁}
+convert-f16_bits_of_f64-cast-result-then-e-le1008 known =
+  let p = split-h64 known.args.x known.a.result known.e.result known.man.result known.ranges.x known.a.is known.e.is known.man.is in
+  let r = h64-small-digits known.args.x known.e.result known.man.result known.shift_round64-r.result p.1 p.3
+            known.shift_round64-r.ensures.value in
+  omega (r, h64-small-bound (known.args.x % 2 ^ 63) (omega (p.1, known.if-e-lt998.is)) (omega (p.1, known.if-e-le1008.is)))
+
+pub convert-f16_bits_of_f64-overflow_add-result-then-e-le1008 {𝓁} : convert-f16_bits_of_f64-overflow_add-result-then-e-le1008-goal {𝓁}
+convert-f16_bits_of_f64-overflow_add-result-then-e-le1008 known =
+  let p = split-h64 known.args.x known.a.result known.e.result known.man.result known.ranges.x known.a.is known.e.is known.man.is in
+  let r = h64-small-digits known.args.x known.e.result known.man.result known.shift_round64-r.result p.1 p.3
+            known.shift_round64-r.ensures.value in
+  omega (r, h64-small-bound (known.args.x % 2 ^ 63) (omega (p.1, known.if-e-lt998.is)) (omega (p.1, known.if-e-le1008.is)),
+         h64-sign-below known.args.x known.sign.result known.ranges.x known.sign.is)
+
+pub convert-f16_bits_of_f64-returns-then-e-le1008 {𝓁} : convert-f16_bits_of_f64-returns-then-e-le1008-goal {𝓁}
+convert-f16_bits_of_f64-returns-then-e-le1008 known =
+  let p = split-h64 known.args.x known.a.result known.e.result known.man.result known.ranges.x known.a.is known.e.is known.man.is in
+  let r = h64-small-digits known.args.x known.e.result known.man.result known.shift_round64-r.result p.1 p.3
+            known.shift_round64-r.ensures.value in
+  let low : 998 ≤ known.args.x % 2 ^ 63 / 4503599627370496 = omega (p.1, known.if-e-lt998.is) in
+  let high : known.args.x % 2 ^ 63 / 4503599627370496 ≤ 1008 = omega (p.1, known.if-e-le1008.is) in
+  h64-finish known.args.x known.sign.result known.shift_round64-r.result
+    (known.sign.result + known.shift_round64-r.result) known.ranges.x known.sign.is refl
+    (omega (r, h64-small-bound (known.args.x % 2 ^ 63) low high))
+    (λ fin. subst (λ v. Nearest 10 31744 (magnitude 52 (known.args.x % 2 ^ 63)) (2 ^ 1050) v) (sym r)
+              (h64-small (known.args.x % 2 ^ 63) low high))
+    (λ big. absurd (omega (p.1, big, high)))
+
+pub convert-f16_bits_of_f64-returns {𝓁} : convert-f16_bits_of_f64-returns-goal {𝓁}
+convert-f16_bits_of_f64-returns known =
+  let p = split-h64 known.args.x known.a.result known.e.result known.man.result known.ranges.x known.a.is known.e.is known.man.is in
+  let r : known.shift_round64-r-2.result ≡ half_even (known.args.x % 2 ^ 63 % 4503599627370496 + 4503599627370496) 4398046511104 =
+    known.shift_round64-r-2.ensures.value ∙ ap (λ v. half_even (v + 4503599627370496) 4398046511104) p.3 in
+  let low : 1009 ≤ known.args.x % 2 ^ 63 / 4503599627370496 = omega (p.1, known.if-e-le1008.is) in
+  let high : known.args.x % 2 ^ 63 / 4503599627370496 ≤ 1038 = omega (p.1, known.if-e-ge1039.is) in
+  let h : (known.args.x % 2 ^ 63 / 4503599627370496 - 1009) * 1024 + half_even (known.args.x % 2 ^ 63 % 4503599627370496 + 4503599627370496) 4398046511104
+      ≡ (known.e.result - 1009) * 1024 + known.shift_round64-r-2.result = omega (p.1, r) in
+  h64-finish known.args.x known.sign.result ((known.e.result - 1009) * 1024 + known.shift_round64-r-2.result)
+    (known.sign.result + ((known.e.result - 1009) * 1024 + known.shift_round64-r-2.result)) known.ranges.x known.sign.is refl
+    (omega (r, p.1, high, h64-normal-bound (known.args.x % 2 ^ 63)))
+    (λ fin. subst (λ v. Nearest 10 31744 (magnitude 52 (known.args.x % 2 ^ 63)) (2 ^ 1050) v) h
+              (h64-normal (known.args.x % 2 ^ 63) low high))
+    (λ big. absurd (omega (p.1, big, high)))

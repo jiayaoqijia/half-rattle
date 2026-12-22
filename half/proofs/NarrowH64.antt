@@ -1,0 +1,157 @@
+-- Copyright 2026 The half-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- From the 64-bit format to the one with 10 bits of digits: the fields of the pattern, and the four ways
+-- that its magnitude is rounded. Written by a script from the proofs for f32 to f16.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, bit_and, bit_or, cond, eqb, false, inl, inr, leb, ltb, not, refl, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌,
+    ◌^◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.half.crate.proofs.Binade10 use nearest10
+from Rattle.half.crate.proofs.Rounding use half_even-facts, nearest-scale
+from Rattle.half.specs use F16OfF64, Nearest, half_even, magnitude, weight
+from native.Bits use
+    bit_and-two-pow, bit_and-two-pow-sub-one, test_bit-div-two-pow, test_bit_def, two-pow-le-two-pow, two-pow-pos
+from native.Nat use div-lt_iff_lt-mul, mul-le-mul, pow-add
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- The sign, the pattern without it, and the digits, as the code takes them out of an f32's pattern.
+pub fields-h64 : (x : ℕ) → x < 2 ^ 64
+    → (bit_and (x / 2 ^ 48) 32768 ≡ x / 2 ^ 63 * 32768)
+      × (bit_and x 9223372036854775807 ≡ x % 2 ^ 63)
+      × (bit_and (x % 2 ^ 63) 4503599627370495 ≡ x % 2 ^ 52)
+fields-h64 x below =
+  let sign : bit_and (x / 2 ^ 48) 32768 ≡ x / 2 ^ 63 * 32768 =
+    grind (bit_and-two-pow 15 (x / 2 ^ 48), test_bit-div-two-pow 48 x 15, test_bit_def x 63)
+  in
+  let low : bit_and (x % 2 ^ 63) 4503599627370495 ≡ x % 2 ^ 63 % 2 ^ 52 = bit_and-two-pow-sub-one 52 (x % 2 ^ 63) in
+  (sign, bit_and-two-pow-sub-one 63 x, low ∙ omega)
+
+-- The magnitude of an f32 pattern whose exponent field isn't 0.
+pub h64-lead : (a : ℕ) → 1 ≤ a / 4503599627370496 → magnitude 52 a ≡ (a % 4503599627370496 + 4503599627370496) * 2 ^ (a / 4503599627370496 - 1)
+h64-lead a one =
+  let pred : a / 4503599627370496 ≡ suc (a / 4503599627370496 - 1) = omega one in
+  ap (λ v. weight 52 v (a % 4503599627370496)) pred ∙ omega
+
+-- An f32 in the range of normal f16s.
+pub h64-normal : (a : ℕ) → 1009 ≤ a / 4503599627370496 → a / 4503599627370496 ≤ 1038
+    → Nearest 10 31744 (magnitude 52 a) (2 ^ 1050)
+        ((a / 4503599627370496 - 1009) * 1024 + half_even (a % 4503599627370496 + 4503599627370496) 4398046511104)
+h64-normal a low high =
+  let f = half_even-facts (a % 4503599627370496 + 4503599627370496) 4398046511104 omega in
+  let most : half_even (a % 4503599627370496 + 4503599627370496) 4398046511104 ≤ 2048 = omega f.5 in
+  let least : 1024 ≤ half_even (a % 4503599627370496 + 4503599627370496) 4398046511104 = omega f.4 in
+  let near : Nearest 10 31744 ((a % 4503599627370496 + 4503599627370496) * 2 ^ (a / 4503599627370496 - 1009)) 4398046511104
+      ((a / 4503599627370496 - 1009) * 1024 + half_even (a % 4503599627370496 + 4503599627370496) 4398046511104) =
+    nearest10 (a / 4503599627370496 - 1009) (half_even (a % 4503599627370496 + 4503599627370496) 4398046511104) (a % 4503599627370496 + 4503599627370496) 4398046511104 31744 omega
+      refl most (inr least) (λ one. omega) (omega (high, most))
+  in
+  let scaled = nearest-scale 10 31744 ((a % 4503599627370496 + 4503599627370496) * 2 ^ (a / 4503599627370496 - 1009)) 4398046511104 (2 ^ 1008)
+      ((a / 4503599627370496 - 1009) * 1024 + half_even (a % 4503599627370496 + 4503599627370496) 4398046511104) (two-pow-pos 1008) near in
+  let exps : a / 4503599627370496 - 1 ≡ (a / 4503599627370496 - 1009) + 1008 = omega low in
+  let pows : 2 ^ (a / 4503599627370496 - 1) ≡ 2 ^ (a / 4503599627370496 - 1009) * 2 ^ 1008 =
+    ap (λ v. 2 ^ v) exps ∙ pow-add 2 (a / 4503599627370496 - 1009) 1008 in
+  let mag : magnitude 52 a ≡ (a % 4503599627370496 + 4503599627370496) * 2 ^ (a / 4503599627370496 - 1009) * 2 ^ 1008 =
+    h64-lead a (omega low) ∙ ap (λ v. (a % 4503599627370496 + 4503599627370496) * v) pows ∙ omega
+  in
+  subst (λ n. Nearest 10 31744 n (2 ^ 1050) ((a / 4503599627370496 - 1009) * 1024 + half_even (a % 4503599627370496 + 4503599627370496) 4398046511104))
+    (sym mag) scaled
+
+-- An f32 in the range of subnormal f16s, or a little below.
+pub h64-small : (a : ℕ) → 998 ≤ a / 4503599627370496 → a / 4503599627370496 ≤ 1008
+    → Nearest 10 31744 (magnitude 52 a) (2 ^ 1050) (half_even (a % 4503599627370496 + 4503599627370496) (2 ^ (1051 - a / 4503599627370496)))
+h64-small a low high =
+  let unit : 2 ^ 43 ≤ 2 ^ (1051 - a / 4503599627370496) = two-pow-le-two-pow 43 (1051 - a / 4503599627370496) (omega high) in
+  let upos : 0 < 2 ^ (1051 - a / 4503599627370496) = two-pow-pos (1051 - a / 4503599627370496) in
+  let f = half_even-facts (a % 4503599627370496 + 4503599627370496) (2 ^ (1051 - a / 4503599627370496)) upos in
+  let quot : (a % 4503599627370496 + 4503599627370496) / 2 ^ (1051 - a / 4503599627370496) < 1024 =
+    (div-lt_iff_lt-mul upos).1 (omega unit) in
+  let most : half_even (a % 4503599627370496 + 4503599627370496) (2 ^ (1051 - a / 4503599627370496)) ≤ 2048 = omega (f.5, quot) in
+  let near : Nearest 10 31744 ((a % 4503599627370496 + 4503599627370496) * 2 ^ 0) (2 ^ (1051 - a / 4503599627370496))
+      (0 * 1024 + half_even (a % 4503599627370496 + 4503599627370496) (2 ^ (1051 - a / 4503599627370496))) =
+    nearest10 0 (half_even (a % 4503599627370496 + 4503599627370496) (2 ^ (1051 - a / 4503599627370496))) (a % 4503599627370496 + 4503599627370496)
+      (2 ^ (1051 - a / 4503599627370496)) 31744 upos refl most (inl refl) (λ one. absurd (omega one)) (omega (f.5, quot))
+  in
+  let near2 : Nearest 10 31744 (a % 4503599627370496 + 4503599627370496) (2 ^ (1051 - a / 4503599627370496))
+      (half_even (a % 4503599627370496 + 4503599627370496) (2 ^ (1051 - a / 4503599627370496))) =
+    subst (λ n. Nearest 10 31744 n (2 ^ (1051 - a / 4503599627370496)) (half_even (a % 4503599627370496 + 4503599627370496) (2 ^ (1051 - a / 4503599627370496))))
+      omega
+      (subst (λ h. Nearest 10 31744 ((a % 4503599627370496 + 4503599627370496) * 2 ^ 0) (2 ^ (1051 - a / 4503599627370496)) h) omega near)
+  in
+  let scaled = nearest-scale 10 31744 (a % 4503599627370496 + 4503599627370496) (2 ^ (1051 - a / 4503599627370496)) (2 ^ (a / 4503599627370496 - 1))
+      (half_even (a % 4503599627370496 + 4503599627370496) (2 ^ (1051 - a / 4503599627370496))) (two-pow-pos (a / 4503599627370496 - 1)) near2 in
+  let exps : 1051 - a / 4503599627370496 + (a / 4503599627370496 - 1) ≡ 1050 = omega (low, high) in
+  let den : 2 ^ (1051 - a / 4503599627370496) * 2 ^ (a / 4503599627370496 - 1) ≡ 2 ^ 1050 =
+    sym (pow-add 2 (1051 - a / 4503599627370496) (a / 4503599627370496 - 1)) ∙ ap (λ v. 2 ^ v) exps in
+  let mag : magnitude 52 a ≡ (a % 4503599627370496 + 4503599627370496) * 2 ^ (a / 4503599627370496 - 1) = h64-lead a (omega low) in
+  subst (λ n. Nearest 10 31744 n (2 ^ 1050) (half_even (a % 4503599627370496 + 4503599627370496) (2 ^ (1051 - a / 4503599627370496)))) (sym mag)
+    (subst
+      (λ dd. Nearest 10 31744 ((a % 4503599627370496 + 4503599627370496) * 2 ^ (a / 4503599627370496 - 1)) dd
+        (half_even (a % 4503599627370496 + 4503599627370496) (2 ^ (1051 - a / 4503599627370496))))
+      den scaled)
+
+pub h64-small-bound : (a : ℕ) → 998 ≤ a / 4503599627370496 → a / 4503599627370496 ≤ 1008
+    → half_even (a % 4503599627370496 + 4503599627370496) (2 ^ (1051 - a / 4503599627370496)) ≤ 1024
+h64-small-bound a low high =
+  let unit : 2 ^ 43 ≤ 2 ^ (1051 - a / 4503599627370496) = two-pow-le-two-pow 43 (1051 - a / 4503599627370496) (omega high) in
+  let upos : 0 < 2 ^ (1051 - a / 4503599627370496) = two-pow-pos (1051 - a / 4503599627370496) in
+  let f = half_even-facts (a % 4503599627370496 + 4503599627370496) (2 ^ (1051 - a / 4503599627370496)) upos in
+  let quot : (a % 4503599627370496 + 4503599627370496) / 2 ^ (1051 - a / 4503599627370496) < 1024 = (div-lt_iff_lt-mul upos).1 (omega unit) in
+  omega (f.5, quot)
+
+pub h64-normal-bound : (a : ℕ) → half_even (a % 4503599627370496 + 4503599627370496) 4398046511104 ≤ 2048
+h64-normal-bound a = omega (half_even-facts (a % 4503599627370496 + 4503599627370496) 4398046511104 omega).5
+
+-- An f32 that is less than half of the least f16 rounds to zero.
+pub h64-tiny : (a : ℕ) → a / 4503599627370496 < 998 → Nearest 10 31744 (magnitude 52 a) (2 ^ 1050) 0
+h64-tiny a high =
+  let c : (a / 4503599627370496 ≡ 0) ⊎ (1 ≤ a / 4503599627370496) = omega in
+  let bound : magnitude 52 a ≤ 9007199254740992 * 2 ^ 996 =
+    elim c [
+      | inl zero-field ↦
+          let at : magnitude 52 a ≡ a % 4503599627370496 = ap (λ v. weight 52 v (a % 4503599627370496)) zero-field in
+          let p : 1 ≤ 2 ^ 996 = two-pow-pos 996 in
+          omega (at, p)
+      | inr one ↦
+          let p : 2 ^ (a / 4503599627370496 - 1) ≤ 2 ^ 996 = two-pow-le-two-pow (a / 4503599627370496 - 1) 996 (omega high) in
+          let m : a % 4503599627370496 + 4503599627370496 ≤ 9007199254740992 = omega in
+          omega (h64-lead a one, mul-le-mul m p)
+    ]
+  in
+  let closed : 2 * (9007199254740992 * 2 ^ 996) ≡ 2 ^ 1050 * (magnitude 10 0 + magnitude 10 (0 + 1)) = refl in
+  let upper : 2 * magnitude 52 a ≤ 2 ^ 1050 * (magnitude 10 0 + magnitude 10 (0 + 1)) = omega (bound, closed) in
+  (omega, λ pos. absurd (omega pos), λ pos eq. absurd (omega pos), λ less. upper, λ less eq. refl)
+
+-- An f32 of at least 2 ^ 48 rounds to infinity.
+pub h64-huge : (a : ℕ) → 1039 ≤ a / 4503599627370496 → Nearest 10 31744 (magnitude 52 a) (2 ^ 1050) 31744
+h64-huge a low =
+  let p : 2 ^ 1038 ≤ 2 ^ (a / 4503599627370496 - 1) = two-pow-le-two-pow 1038 (a / 4503599627370496 - 1) (omega low) in
+  let m : 4503599627370496 ≤ a % 4503599627370496 + 4503599627370496 = omega in
+  let bound : 4503599627370496 * 2 ^ 1038 ≤ magnitude 52 a = omega (mul-le-mul m p, h64-lead a (omega low)) in
+  let closed : 2 ^ 1050 * (magnitude 10 (31744 - 1) + magnitude 10 31744) + 2 ^ 1050 * 2 ^ 29 ≡ 2 * (4503599627370496 * 2 ^ 1038) = refl
+  in
+  let lower : 2 ^ 1050 * (magnitude 10 (31744 - 1) + magnitude 10 31744) ≤ 2 * magnitude 52 a = omega (bound, closed) in
+  (omega, λ pos. lower, λ pos eq. refl, λ less. absurd (omega less), λ less eq. absurd (omega less))
+
+-- With the sign put in front.
+pub h64-from : (x h : ℕ) → h < 32768
+    → (x % 2 ^ 63 < 9218868437227405312 → Nearest 10 31744 (magnitude 52 (x % 2 ^ 63)) (2 ^ 1050) h)
+    → (9218868437227405312 ≤ x % 2 ^ 63 → h ≡ 31744 + bit_or (cond (eqb (x % 2 ^ 63) 9218868437227405312) 0 512) (x % 2 ^ 52 / 2 ^ 42))
+    → F16OfF64 x (x / 2 ^ 63 * 32768 + h)
+h64-from x h below finite special =
+  let low : (x / 2 ^ 63 * 32768 + h) % 2 ^ 15 ≡ h = omega below in
+  ( omega below
+  , λ fin. subst (λ v. Nearest 10 31744 (magnitude 52 (x % 2 ^ 63)) (2 ^ 1050) v) (sym low) (finite fin)
+  , λ big. low ∙ special big
+  )
+
+-- The last step of each branch: the sign, then a pattern below it.
+pub h64-finish : (x sign h res : ℕ) → x < 2 ^ 64 → sign ≡ bit_and (x / 2 ^ 48) 32768 → res ≡ sign + h → h < 32768
+    → (x % 2 ^ 63 < 9218868437227405312 → Nearest 10 31744 (magnitude 52 (x % 2 ^ 63)) (2 ^ 1050) h)
+    → (9218868437227405312 ≤ x % 2 ^ 63 → h ≡ 31744 + bit_or (cond (eqb (x % 2 ^ 63) 9218868437227405312) 0 512) (x % 2 ^ 52 / 2 ^ 42))
+    → F16OfF64 x res
+h64-finish x sign h res below sign-is res-is h-below finite special =
+  let s : sign ≡ x / 2 ^ 63 * 32768 = sign-is ∙ (fields-h64 x below).0 in
+  let moved : x / 2 ^ 63 * 32768 + h ≡ res = omega (s, res-is) in
+  subst (λ v. F16OfF64 x v) moved (h64-from x h h-below finite special)

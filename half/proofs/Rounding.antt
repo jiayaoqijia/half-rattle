@@ -1,0 +1,94 @@
+-- Copyright 2026 The half-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Rounding a quotient to the nearest whole number, and why that gives `Nearest` once the magnitudes of the patterns
+-- next to the result are known.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, cond, eqb, false, inl, inr, leb, ltb, not, refl, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌,
+    ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.half.specs use Nearest, half_even, magnitude, weight
+from native.Bits use two-pow-le-two-pow, two-pow-pos
+from native.Nat use
+    div-add-mod', div-lt_iff_lt-mul, eq_of_mul-eq-mul_left, mod-lt, mul-le-mul, mul-le-mul_left, mul-le-mul_right,
+    pow-add, pow-suc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- What `half_even` promises, written without subtraction.
+pub half_even-facts : (m d : ℕ) → 0 < d →
+    (2 * m ≤ 2 * half_even m d * d + d)
+    × (2 * m ≡ 2 * half_even m d * d + d → half_even m d % 2 ≡ 0)
+    × (2 * half_even m d * d ≤ 2 * m + d)
+    × (2 * half_even m d * d ≡ 2 * m + d → half_even m d % 2 ≡ 0)
+    × (m / d ≤ half_even m d)
+    × (half_even m d ≤ m / d + 1)
+half_even-facts m d pos =
+  let split : m / d * d + m % d ≡ m = div-add-mod' m d in
+  let below : m % d < d = mod-lt m pos in
+  grind (split, below)
+
+-- The arithmetic of `Nearest` above a pattern whose magnitude is r * t, from the bounds that rounding gives.
+pub nearest-upper : (m d r t mh mn : ℕ) → 0 < t
+    → 2 * m ≤ 2 * r * d + d
+    → (2 * m ≡ 2 * r * d + d → r % 2 ≡ 0)
+    → mh ≡ r * t
+    → r * t + t ≤ mn
+    → (2 * (m * t) ≤ d * (mh + mn)) × (2 * (m * t) ≡ d * (mh + mn) → r % 2 ≡ 0)
+nearest-upper m d r t mh mn tpos hi hitie mh-is mn-is =
+  let hi-t : (2 * m) * t ≤ (2 * r * d + d) * t = mul-le-mul_right t hi in
+  let up-d : d * (r * t + (r * t + t)) ≤ d * (mh + mn) = mul-le-mul_left d (omega (mh-is, mn-is)) in
+  let upper : 2 * (m * t) ≤ d * (mh + mn) = omega (hi-t, up-d) in
+  let upper-tie : 2 * (m * t) ≡ d * (mh + mn) → r % 2 ≡ 0 =
+    λ eq.
+      let same : t * (2 * m) ≡ t * (2 * r * d + d) = omega (hi-t, up-d, eq) in
+      hitie (eq_of_mul-eq-mul_left t tpos (2 * m) (2 * r * d + d) same)
+  in
+  (upper, upper-tie)
+
+-- The same below it, where the pattern before has the magnitude (r - 1) * t, or less than r * t when the fraction is
+-- at least r.
+pub nearest-lower : (m d r t mp mh : ℕ) → 0 < t
+    → 2 * r * d ≤ 2 * m + d
+    → (2 * r * d ≡ 2 * m + d → r % 2 ≡ 0)
+    → mh ≡ r * t
+    → (mp + t ≡ r * t) ⊎ ((mp < r * t) × (r * d ≤ m) × (0 < d))
+    → (d * (mp + mh) ≤ 2 * (m * t)) × (d * (mp + mh) ≡ 2 * (m * t) → r % 2 ≡ 0)
+nearest-lower m d r t mp mh tpos lo lotie mh-is prev =
+  let dmh : d * mh ≡ d * (r * t) = ap (λ v. d * v) mh-is in
+  let lo-t : (2 * r * d) * t ≤ (2 * m + d) * t = mul-le-mul_right t lo in
+  elim prev [
+    | inl exact ↦
+        let dmp : d * (mp + t) ≡ d * (r * t) = ap (λ v. d * v) exact in
+        let lower : d * (mp + mh) ≤ 2 * (m * t) = omega (dmp, dmh, lo-t) in
+        let lower-tie : d * (mp + mh) ≡ 2 * (m * t) → r % 2 ≡ 0 =
+          λ eq.
+            let same : t * (2 * r * d) ≡ t * (2 * m + d) = omega (dmp, dmh, eq) in
+            lotie (eq_of_mul-eq-mul_left t tpos (2 * r * d) (2 * m + d) same)
+        in
+        (lower, lower-tie)
+    | inr less ↦
+        let dmp : d * suc mp ≤ d * (r * t) = mul-le-mul_left d less.0 in
+        let rdt : (r * d) * t ≤ m * t = mul-le-mul_right t less.1 in
+        let lower : d * (mp + mh) < 2 * (m * t) = omega (dmp, dmh, rdt, less.2) in
+        (omega lower, λ eq. absurd (omega (lower, eq)))
+  ]
+
+-- Scaling the fraction num / den changes nothing.
+pub nearest-scale : (w top num den c h : ℕ) → 0 < c → Nearest w top num den h → Nearest w top (num * c) (den * c) h
+nearest-scale w top num den c h cpos near =
+  let lower : 0 < h → den * c * (magnitude w (h - 1) + magnitude w h) ≤ 2 * (num * c) =
+    λ hpos. omega (mul-le-mul_right c (near.1 hpos)) in
+  let lower-tie : 0 < h → den * c * (magnitude w (h - 1) + magnitude w h) ≡ 2 * (num * c) → h % 2 ≡ 0 =
+    λ hpos eq.
+      near.2 hpos
+        (eq_of_mul-eq-mul_left c cpos (den * (magnitude w (h - 1) + magnitude w h)) (2 * num) (omega eq))
+  in
+  let upper : h < top → 2 * (num * c) ≤ den * c * (magnitude w h + magnitude w (h + 1)) =
+    λ less. omega (mul-le-mul_right c (near.3 less)) in
+  let upper-tie : h < top → 2 * (num * c) ≡ den * c * (magnitude w h + magnitude w (h + 1)) → h % 2 ≡ 0 =
+    λ less eq.
+      near.4 less
+        (eq_of_mul-eq-mul_left c cpos (2 * num) (den * (magnitude w h + magnitude w (h + 1))) (omega eq))
+  in
+  (near.0, lower, lower-tie, upper, upper-tie)

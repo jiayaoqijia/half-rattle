@@ -1,0 +1,100 @@
+-- Copyright 2026 The half-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- From an f32 to a bf16, which has the same exponents. Its pattern is rounded as it stands. The fields and the
+-- last step are written by a script from the proofs for f32 to f16.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, bit_and, bit_or, cond, eqb, false, inl, inr, leb, ltb, not, refl, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌,
+    ◌^◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.half.crate.proofs.Binade7 use nearest7
+from Rattle.half.crate.proofs.Rounding use half_even-facts, nearest-scale
+from Rattle.half.specs use BF16OfF32, Nearest, half_even, magnitude, weight
+from native.Bits use
+    bit_and-two-pow, bit_and-two-pow-sub-one, test_bit-div-two-pow, test_bit_def, two-pow-le-two-pow, two-pow-pos
+from native.Nat use div-lt_iff_lt-mul, mul-le-mul, pow-add
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- The sign, the pattern without it, and the digits, as the code takes them out of an f32's pattern.
+pub fields-b32 : (x : ℕ) → x < 2 ^ 32
+    → (bit_and (x / 2 ^ 16) 32768 ≡ x / 2 ^ 31 * 32768)
+      × (bit_and x 2147483647 ≡ x % 2 ^ 31)
+      × (bit_and (x % 2 ^ 31) 8388607 ≡ x % 2 ^ 23)
+fields-b32 x below =
+  let sign : bit_and (x / 2 ^ 16) 32768 ≡ x / 2 ^ 31 * 32768 =
+    grind (bit_and-two-pow 15 (x / 2 ^ 16), test_bit-div-two-pow 16 x 15, test_bit_def x 31)
+  in
+  let low : bit_and (x % 2 ^ 31) 8388607 ≡ x % 2 ^ 31 % 2 ^ 23 = bit_and-two-pow-sub-one 23 (x % 2 ^ 31) in
+  (sign, bit_and-two-pow-sub-one 31 x, low ∙ omega)
+
+-- The magnitude of an f32 pattern whose exponent field isn't 0.
+pub b32-lead : (a : ℕ) → 1 ≤ a / 8388608 → magnitude 23 a ≡ (a % 8388608 + 8388608) * 2 ^ (a / 8388608 - 1)
+b32-lead a one =
+  let pred : a / 8388608 ≡ suc (a / 8388608 - 1) = omega one in
+  ap (λ v. weight 23 v (a % 8388608)) pred ∙ omega
+
+-- With the sign put in front.
+pub b32-from : (x h : ℕ) → h < 32768
+    → (x % 2 ^ 31 < 2139095040 → Nearest 7 32640 (magnitude 23 (x % 2 ^ 31)) (2 ^ 16) h)
+    → (2139095040 ≤ x % 2 ^ 31 → h ≡ 32640 + bit_or (cond (eqb (x % 2 ^ 31) 2139095040) 0 64) (x % 2 ^ 23 / 2 ^ 16))
+    → BF16OfF32 x (x / 2 ^ 31 * 32768 + h)
+b32-from x h below finite special =
+  let low : (x / 2 ^ 31 * 32768 + h) % 2 ^ 15 ≡ h = omega below in
+  ( omega below
+  , λ fin. subst (λ v. Nearest 7 32640 (magnitude 23 (x % 2 ^ 31)) (2 ^ 16) v) (sym low) (finite fin)
+  , λ big. low ∙ special big
+  )
+
+-- The last step of each branch: the sign, then a pattern below it.
+pub b32-finish : (x sign h res : ℕ) → x < 2 ^ 32 → sign ≡ bit_and (x / 2 ^ 16) 32768 → res ≡ sign + h → h < 32768
+    → (x % 2 ^ 31 < 2139095040 → Nearest 7 32640 (magnitude 23 (x % 2 ^ 31)) (2 ^ 16) h)
+    → (2139095040 ≤ x % 2 ^ 31 → h ≡ 32640 + bit_or (cond (eqb (x % 2 ^ 31) 2139095040) 0 64) (x % 2 ^ 23 / 2 ^ 16))
+    → BF16OfF32 x res
+b32-finish x sign h res below sign-is res-is h-below finite special =
+  let s : sign ≡ x / 2 ^ 31 * 32768 = sign-is ∙ (fields-b32 x below).0 in
+  let moved : x / 2 ^ 31 * 32768 + h ≡ res = omega (s, res-is) in
+  subst (λ v. BF16OfF32 x v) moved (b32-from x h h-below finite special)
+
+
+-- Taking the exponent's field out of a quotient by 2 ^ 16 changes neither the remainder nor the parity.
+pub half_even-shift : (j m : ℕ) → half_even (j * 8388608 + m) 65536 ≡ j * 128 + half_even m 65536
+half_even-shift j m =
+  let q : (j * 8388608 + m) / 65536 ≡ j * 128 + m / 65536 = omega in
+  let r : (j * 8388608 + m) % 65536 ≡ m % 65536 = omega in
+  grind (q, r)
+
+-- Rounding the pattern of a finite f32, or of infinity, to its first 16 bits gives the nearest bf16.
+pub b32-finite : (a : ℕ) → a ≤ 2139095040 → Nearest 7 32640 (magnitude 23 a) 65536 (half_even a 65536)
+b32-finite a most =
+  let c : (a / 8388608 ≡ 0) ⊎ (1 ≤ a / 8388608) = omega in
+  elim c [
+    | inl zero-field ↦
+        let mag : magnitude 23 a ≡ a % 8388608 = ap (λ v. weight 23 v (a % 8388608)) zero-field in
+        let f = half_even-facts a 65536 omega in
+        let small : half_even a 65536 ≤ 128 = omega (f.5, zero-field) in
+        let near : Nearest 7 32640 (a * 2 ^ 0) 65536 (0 * 128 + half_even a 65536) =
+          nearest7 0 (half_even a 65536) a 65536 32640 omega refl (omega small) (inl refl) (λ one. absurd (omega one))
+            (omega small) in
+        let h-is : 0 * 128 + half_even a 65536 ≡ half_even a 65536 = omega in
+        let n-is : a * 2 ^ 0 ≡ magnitude 23 a = omega (mag, zero-field) in
+        subst (λ n. Nearest 7 32640 n 65536 (half_even a 65536)) n-is
+          (subst (λ h. Nearest 7 32640 (a * 2 ^ 0) 65536 h) h-is near)
+    | inr one ↦
+        let split : a ≡ (a / 8388608 - 1) * 8388608 + (a % 8388608 + 8388608) = omega one in
+        let he : half_even a 65536 ≡ (a / 8388608 - 1) * 128 + half_even (a % 8388608 + 8388608) 65536 =
+          ap (λ v. half_even v 65536) split ∙ half_even-shift (a / 8388608 - 1) (a % 8388608 + 8388608) in
+        let f = half_even-facts (a % 8388608 + 8388608) 65536 omega in
+        let rmost : half_even (a % 8388608 + 8388608) 65536 ≤ 256 = omega f.5 in
+        let rleast : 128 ≤ half_even (a % 8388608 + 8388608) 65536 = omega f.4 in
+        let within : (a / 8388608 - 1) * 128 + half_even (a % 8388608 + 8388608) 65536 ≤ 32640 =
+          omega (f.2, f.5, most, one) in
+        let near : Nearest 7 32640 ((a % 8388608 + 8388608) * 2 ^ (a / 8388608 - 1)) 65536
+            ((a / 8388608 - 1) * 128 + half_even (a % 8388608 + 8388608) 65536) =
+          nearest7 (a / 8388608 - 1) (half_even (a % 8388608 + 8388608) 65536) (a % 8388608 + 8388608) 65536 32640
+            omega refl rmost (inr rleast) (λ s. omega) within in
+        let mag : magnitude 23 a ≡ (a % 8388608 + 8388608) * 2 ^ (a / 8388608 - 1) = b32-lead a one in
+        subst (λ h. Nearest 7 32640 (magnitude 23 a) 65536 h) (sym he)
+          (subst (λ n. Nearest 7 32640 n 65536 ((a / 8388608 - 1) * 128 + half_even (a % 8388608 + 8388608) 65536))
+            (sym mag) near)
+  ]

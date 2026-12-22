@@ -1,0 +1,142 @@
+-- Copyright 2026 The half-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, bit_and, bit_or, cond, eqb, false, inl, inr, leb, ltb, not, refl, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌,
+    ◌<◌, ◌^◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.half.crate.proofs.Rounding use half_even-facts, nearest-lower, nearest-upper
+from Rattle.half.specs use Nearest, half_even, magnitude, weight
+from native.Bits use two-pow-pos
+from native.Nat use pow-suc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- The magnitudes of patterns with 7 bits of digits, as f16 has 7 and bf16 has 7.
+
+pub mag7-low : (r : ℕ) → r < 128 → magnitude 7 r ≡ r
+mag7-low r less =
+  let field : r / 128 ≡ 0 = omega less in
+  let digits : r % 128 ≡ r = omega less in
+  ap (λ x. weight 7 x (r % 128)) field ∙ digits
+
+pub mag7-mid : (s t : ℕ) → t < 128 → magnitude 7 (s * 128 + 128 + t) ≡ (128 + t) * 2 ^ s
+mag7-mid s t less =
+  let field : (s * 128 + 128 + t) / 128 ≡ suc s = omega less in
+  let digits : (s * 128 + 128 + t) % 128 ≡ t = omega less in
+  ap (λ x. weight 7 x ((s * 128 + 128 + t) % 128)) field ∙ ap (λ y. (128 + y) * 2 ^ s) digits
+
+-- In the binade of 2 ^ s, the pattern s * 128 + r has the magnitude r * 2 ^ s, for r from 128 to 256. Below 128
+-- the same holds with s = 0.
+pub mag7-at : (s r : ℕ) → r ≤ 256 → (s ≡ 0) ⊎ (128 ≤ r) → magnitude 7 (s * 128 + r) ≡ r * 2 ^ s
+mag7-at s r most shape =
+  let c : (r < 128) ⊎ (128 ≤ r) = omega in
+  elim c [
+    | inl low ↦
+        elim shape [
+          | inl s0 ↦
+              let one : r * 2 ^ s ≡ r * 2 ^ 0 = ap (λ v. r * 2 ^ v) s0 in
+              ap (λ v. magnitude 7 v) (omega s0) ∙ mag7-low r low ∙ sym (one ∙ omega)
+          | inr big ↦ absurd (omega (low, big))
+        ]
+    | inr high ↦
+        let c2 : (r < 256) ⊎ (r ≡ 256) = omega most in
+        elim c2 [
+          | inl mid ↦
+              ap (λ v. magnitude 7 v) (omega high) ∙ mag7-mid s (r - 128) (omega mid)
+                ∙ ap (λ v. v * 2 ^ s) (omega high)
+          | inr full ↦
+              let twice : (128 + 0) * 2 ^ suc s ≡ (128 + 0) * (2 ^ s * 2) = ap (λ v. (128 + 0) * v) (pow-suc 2 s) in
+              let r-is : r * 2 ^ s ≡ 256 * 2 ^ s = ap (λ v. v * 2 ^ s) full in
+              let moved : s * 128 + r ≡ suc s * 128 + 128 + 0 = omega full in
+              ap (λ v. magnitude 7 v) moved ∙ mag7-mid (suc s) 0 omega ∙ twice ∙ omega r-is
+        ]
+  ]
+
+pub mag7-next : (s r : ℕ) → r ≤ 256 → (s ≡ 0) ⊎ (128 ≤ r) → r * 2 ^ s + 2 ^ s ≤ magnitude 7 (s * 128 + r + 1)
+mag7-next s r most shape =
+  let c : (r < 256) ⊎ (r ≡ 256) = omega most in
+  elim c [
+    | inl less ↦
+        let shape2 : (s ≡ 0) ⊎ (128 ≤ r + 1) = elim shape [ | inl s0 ↦ inl s0 | inr big ↦ inr (omega big) ] in
+        let at : magnitude 7 (s * 128 + (r + 1)) ≡ (r + 1) * 2 ^ s = mag7-at s (r + 1) (omega less) shape2 in
+        let moved : magnitude 7 (s * 128 + r + 1) ≡ (r + 1) * 2 ^ s = ap (λ v. magnitude 7 v) omega ∙ at in
+        omega moved
+    | inr full ↦
+        let twice : (128 + 1) * 2 ^ suc s ≡ (128 + 1) * (2 ^ s * 2) = ap (λ v. (128 + 1) * v) (pow-suc 2 s) in
+        let r-is : r * 2 ^ s ≡ 256 * 2 ^ s = ap (λ v. v * 2 ^ s) full in
+        let moved : s * 128 + r + 1 ≡ suc s * 128 + 128 + 1 = omega full in
+        let at : magnitude 7 (s * 128 + r + 1) ≡ (128 + 1) * (2 ^ s * 2) =
+          ap (λ v. magnitude 7 v) moved ∙ mag7-mid (suc s) 1 omega ∙ twice
+        in
+        omega (at, r-is)
+  ]
+
+pub mag7-before : (s r : ℕ) → 1 ≤ r → r ≤ 257 → (s ≡ 0) ⊎ (129 ≤ r)
+    → magnitude 7 (s * 128 + r - 1) + 2 ^ s ≡ r * 2 ^ s
+mag7-before s r least most shape =
+  let shape2 : (s ≡ 0) ⊎ (128 ≤ r - 1) = elim shape [ | inl s0 ↦ inl s0 | inr big ↦ inr (omega big) ] in
+  let at : magnitude 7 (s * 128 + (r - 1)) ≡ (r - 1) * 2 ^ s = mag7-at s (r - 1) (omega most) shape2 in
+  let moved : magnitude 7 (s * 128 + r - 1) ≡ (r - 1) * 2 ^ s = ap (λ v. magnitude 7 v) (omega least) ∙ at in
+  let r-is : r * 2 ^ s ≡ suc (r - 1) * 2 ^ s = ap (λ v. v * 2 ^ s) (omega least) in
+  omega (moved, r-is)
+
+pub mag7-prev : (s r : ℕ) → r ≤ 256 → (s ≡ 0) ⊎ (128 ≤ r) → 0 < s * 128 + r
+    → (magnitude 7 (s * 128 + r - 1) + 2 ^ s ≡ r * 2 ^ s)
+      ⊎ ((magnitude 7 (s * 128 + r - 1) < r * 2 ^ s) × (r ≡ 128) × (1 ≤ s))
+mag7-prev s r most shape pos =
+  elim shape [
+    | inl s0 ↦ inl (mag7-before s r (omega (s0, pos)) (omega most) (inl s0))
+    | inr big ↦
+        let c : (128 < r) ⊎ (r ≡ 128) = omega big in
+        elim c [
+          | inl gt ↦ inl (mag7-before s r (omega gt) (omega most) (inr (omega gt)))
+          | inr eq ↦
+              let c2 : (s ≡ 0) ⊎ (1 ≤ s) = omega in
+              elim c2 [
+                | inl s0 ↦ inl (mag7-before s r (omega eq) (omega most) (inl s0))
+                | inr one ↦
+                    let pred : s ≡ suc (s - 1) = omega one in
+                    let pow : 2 ^ s ≡ 2 ^ (s - 1) * 2 = ap (λ v. 2 ^ v) pred ∙ pow-suc 2 (s - 1) in
+                    let moved : s * 128 + r - 1 ≡ (s - 1) * 128 + 128 + 127 = omega (one, eq) in
+                    let at : magnitude 7 (s * 128 + r - 1) ≡ (128 + 127) * 2 ^ (s - 1) =
+                      ap (λ v. magnitude 7 v) moved ∙ mag7-mid (s - 1) 127 omega
+                    in
+                    let r-is : r * 2 ^ s ≡ 128 * (2 ^ (s - 1) * 2) = ap (λ v. v * 2 ^ s) eq ∙ ap (λ v. 128 * v) pow in
+                    let p : 0 < 2 ^ (s - 1) = two-pow-pos (s - 1) in
+                    inr (omega (at, r-is, p), eq, one)
+              ]
+        ]
+  ]
+
+-- So rounding m / d to r, and taking the pattern s * 128 + r, gives the pattern nearest to m * 2 ^ s / d.
+pub nearest7 : (s r m d top : ℕ) → 0 < d → r ≡ half_even m d → r ≤ 256 → (s ≡ 0) ⊎ (128 ≤ r)
+    → (1 ≤ s → 128 * d ≤ m) → s * 128 + r ≤ top → Nearest 7 top (m * 2 ^ s) d (s * 128 + r)
+nearest7 s r m d top dpos r-is most shape big within =
+  let f = half_even-facts m d dpos in
+  let hi : 2 * m ≤ 2 * r * d + d = subst (λ v. 2 * m ≤ 2 * v * d + d) (sym r-is) f.0 in
+  let hitie : 2 * m ≡ 2 * r * d + d → r % 2 ≡ 0 = subst (λ v. 2 * m ≡ 2 * v * d + d → v % 2 ≡ 0) (sym r-is) f.1 in
+  let lo : 2 * r * d ≤ 2 * m + d = subst (λ v. 2 * v * d ≤ 2 * m + d) (sym r-is) f.2 in
+  let lotie : 2 * r * d ≡ 2 * m + d → r % 2 ≡ 0 = subst (λ v. 2 * v * d ≡ 2 * m + d → v % 2 ≡ 0) (sym r-is) f.3 in
+  let tpos : 0 < 2 ^ s = two-pow-pos s in
+  let mh-is : magnitude 7 (s * 128 + r) ≡ r * 2 ^ s = mag7-at s r most shape in
+  let mn-is : r * 2 ^ s + 2 ^ s ≤ magnitude 7 (s * 128 + r + 1) = mag7-next s r most shape in
+  let up = nearest-upper m d r (2 ^ s) (magnitude 7 (s * 128 + r)) (magnitude 7 (s * 128 + r + 1)) tpos hi hitie
+             mh-is mn-is in
+  let down : 0 < s * 128 + r
+      → (d * (magnitude 7 (s * 128 + r - 1) + magnitude 7 (s * 128 + r)) ≤ 2 * (m * 2 ^ s))
+        × (d * (magnitude 7 (s * 128 + r - 1) + magnitude 7 (s * 128 + r)) ≡ 2 * (m * 2 ^ s) → r % 2 ≡ 0) =
+    λ pos.
+      let prev : (magnitude 7 (s * 128 + r - 1) + 2 ^ s ≡ r * 2 ^ s)
+          ⊎ ((magnitude 7 (s * 128 + r - 1) < r * 2 ^ s) × (r * d ≤ m) × (0 < d)) =
+        elim (mag7-prev s r most shape pos) [
+          | inl exact ↦ inl exact
+          | inr less ↦
+              let rd : r * d ≡ 128 * d = ap (λ v. v * d) less.1 in
+              inr (less.0, omega (rd, big less.2), dpos)
+        ]
+      in
+      nearest-lower m d r (2 ^ s) (magnitude 7 (s * 128 + r - 1)) (magnitude 7 (s * 128 + r)) tpos lo lotie
+        mh-is prev
+  in
+  let even : r % 2 ≡ 0 → (s * 128 + r) % 2 ≡ 0 = λ e. omega e in
+  (within, λ pos. (down pos).0, λ pos eq. even ((down pos).1 eq), λ less. up.0, λ less eq. even (up.1 eq))

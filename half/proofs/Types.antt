@@ -1,0 +1,42 @@
+-- Copyright 2026 The half-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- An f32 or f64 made from a pattern gives that pattern back, so what is proved of the pattern holds of the float.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Types ⦃this_target : ThisTarget⦄ where
+
+from Rattle.half.crate.needs use
+    bfloat16-impl-bf16-to_f32-returns-goal, bfloat16-impl-bf16-to_f64-returns-goal,
+    binary16-impl-f16-to_f32-returns-goal, binary16-impl-f16-to_f64-returns-goal
+from RattleGenerated.Prelude use ℕ, ◌*◌, ◌<◌, ◌^◌, ◌≡◌
+from RattleIeee.Bits use of_bits, to_bits
+from RattleIeee.Float use binary32, binary64
+from RattleSep.Proofs.Ieee.Bits use to_bits-of_bits
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub back32 : (n : ℕ) → n < 2 ^ 32 → to_bits binary32 (of_bits binary32 n) ≡ n
+back32 n below = to_bits-of_bits binary32 n (omega below)
+
+pub back64 : (n : ℕ) → n < 2 ^ 64 → to_bits binary64 (of_bits binary64 n) ≡ n
+back64 n below = to_bits-of_bits binary64 n (omega below)
+
+pub binary16-impl-f16-to_f32-returns {𝓁} : binary16-impl-f16-to_f32-returns-goal {𝓁}
+binary16-impl-f16-to_f32-returns known =
+  rw (known.from_bits.ensures.value, back32 known.f32_bits_of_f16.result known.f32_bits_of_f16.range)
+    known.f32_bits_of_f16.ensures.value
+
+pub binary16-impl-f16-to_f64-returns {𝓁} : binary16-impl-f16-to_f64-returns-goal {𝓁}
+binary16-impl-f16-to_f64-returns known =
+  rw (known.from_bits.ensures.value, back64 known.f64_bits_of_f16.result known.f64_bits_of_f16.range)
+    known.f64_bits_of_f16.ensures.value
+
+pub bfloat16-impl-bf16-to_f32-returns {𝓁} : bfloat16-impl-bf16-to_f32-returns-goal {𝓁}
+bfloat16-impl-bf16-to_f32-returns known =
+  rw (known.from_bits.ensures.value, back32 known.f32_bits_of_bf16.result known.f32_bits_of_bf16.range)
+    known.f32_bits_of_bf16.ensures.value
+
+pub bfloat16-impl-bf16-to_f64-returns {𝓁} : bfloat16-impl-bf16-to_f64-returns-goal {𝓁}
+bfloat16-impl-bf16-to_f64-returns known =
+  rw (known.from_bits.ensures.value, back64 known.f64_bits_of_bf16.result known.f64_bits_of_bf16.range)
+    known.f64_bits_of_bf16.ensures.value

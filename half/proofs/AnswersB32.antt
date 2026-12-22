@@ -1,0 +1,63 @@
+-- Copyright 2026 The half-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod AnswersB32 ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, bit_and, bit_or, cond, eqb, false, inl, inr, leb, ltb, not, refl, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌,
+    ◌<◌, ◌^◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.half.crate.needs use
+    convert-bf16_bits_of_f32-overflow_add-result-then-a-gt2139095040-goal, convert-bf16_bits_of_f32-returns-goal,
+    convert-bf16_bits_of_f32-returns-then-a-gt2139095040-goal
+from Rattle.half.crate.proofs.NarrowB32 use b32-finish, b32-finite, fields-b32
+from Rattle.half.specs use Nearest, half_even, magnitude
+from native.Bits use bit_or-lt-two-pow, bit_or_comm
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub b32-split : (x a man : ℕ) → x < 2 ^ 32 → a ≡ bit_and x 2147483647 → man ≡ bit_and a 8388607
+    → (a ≡ x % 2 ^ 31) × (man ≡ x % 2 ^ 23)
+b32-split x a man below a-is man-is =
+  let f = fields-b32 x below in
+  let a2 : a ≡ x % 2 ^ 31 = a-is ∙ f.1 in
+  (a2, man-is ∙ ap (λ v. bit_and v 8388607) a2 ∙ f.2)
+
+pub convert-bf16_bits_of_f32-overflow_add-result-then-a-gt2139095040 {𝓁} : convert-bf16_bits_of_f32-overflow_add-result-then-a-gt2139095040-goal {𝓁}
+convert-bf16_bits_of_f32-overflow_add-result-then-a-gt2139095040 known =
+  let p = b32-split known.args.x known.a.result known.man.result known.ranges.x known.a.is known.man.is in
+  let o : bit_or (known.man.result / 2 ^ 16) 64 < 2 ^ 7 = bit_or-lt-two-pow 7 (known.man.result / 2 ^ 16) 64 (omega p.1) omega in
+  let s : known.sign.result ≡ known.args.x / 2 ^ 31 * 32768 = known.sign.is ∙ (fields-b32 known.args.x known.ranges.x).0 in
+  omega (o, s)
+
+pub convert-bf16_bits_of_f32-returns-then-a-gt2139095040 {𝓁} : convert-bf16_bits_of_f32-returns-then-a-gt2139095040-goal {𝓁}
+convert-bf16_bits_of_f32-returns-then-a-gt2139095040 known =
+  let p = b32-split known.args.x known.a.result known.man.result known.ranges.x known.a.is known.man.is in
+  let o : bit_or (known.man.result / 2 ^ 16) 64 < 2 ^ 7 = bit_or-lt-two-pow 7 (known.man.result / 2 ^ 16) 64 (omega p.1) omega in
+  let q : cond (eqb (known.args.x % 2 ^ 31) 2139095040) 0 64 ≡ 64 = grind (p.0, known.if-a-gt2139095040.is) in
+  let digits : bit_or (known.man.result / 2 ^ 16) 64
+      ≡ bit_or (cond (eqb (known.args.x % 2 ^ 31) 2139095040) 0 64) (known.args.x % 2 ^ 23 / 2 ^ 16) =
+    bit_or_comm (known.man.result / 2 ^ 16) 64 ∙ ap (λ v. bit_or v (known.man.result / 2 ^ 16)) (sym q)
+      ∙ ap (λ v. bit_or (cond (eqb (known.args.x % 2 ^ 31) 2139095040) 0 64) (v / 2 ^ 16)) p.1
+  in
+  b32-finish known.args.x known.sign.result (32640 + bit_or (known.man.result / 2 ^ 16) 64)
+    ((known.sign.result + 32640) + bit_or (known.man.result / 2 ^ 16) 64) known.ranges.x known.sign.is omega (omega o)
+    (λ fin. absurd (omega (p.0, fin, known.if-a-gt2139095040.is))) (λ big. ap (λ v. 32640 + v) digits)
+
+pub convert-bf16_bits_of_f32-returns {𝓁} : convert-bf16_bits_of_f32-returns-goal {𝓁}
+convert-bf16_bits_of_f32-returns known =
+  let a : known.a.result ≡ known.args.x % 2 ^ 31 = known.a.is ∙ (fields-b32 known.args.x known.ranges.x).1 in
+  let most : known.args.x % 2 ^ 31 ≤ 2139095040 = omega (a, known.if-a-gt2139095040.is) in
+  let r : known.shift_round.result ≡ half_even (known.args.x % 2 ^ 31) 65536 =
+    known.shift_round.ensures.value ∙ ap (λ v. half_even v 65536) a in
+  let near = b32-finite (known.args.x % 2 ^ 31) most in
+  let bound : known.shift_round.result ≤ 32640 = omega (r, near.0) in
+  b32-finish known.args.x known.sign.result known.shift_round.result (known.sign.result + known.shift_round.result)
+    known.ranges.x known.sign.is refl (omega bound)
+    (λ fin. subst (λ v. Nearest 7 32640 (magnitude 23 (known.args.x % 2 ^ 31)) (2 ^ 16) v) (sym r) near)
+    (λ big.
+      let inf : known.args.x % 2 ^ 31 ≡ 2139095040 = omega (big, most) in
+      let low : known.args.x % 2 ^ 23 ≡ 0 = omega inf in
+      r ∙ ap (λ v. half_even v 65536) inf
+        ∙ sym (ap (λ v. 32640 + bit_or (cond (eqb v 2139095040) 0 64) (known.args.x % 2 ^ 23 / 2 ^ 16)) inf
+               ∙ ap (λ v. 32640 + bit_or (cond (eqb 2139095040 2139095040) 0 64) (v / 2 ^ 16)) low))

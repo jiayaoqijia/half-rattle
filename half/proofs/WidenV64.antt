@@ -1,0 +1,95 @@
+-- Copyright 2026 The half-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- From an f16 to an f32, where every value is kept: the fields of the f16's pattern, a subnormal f16 that becomes a
+-- normal f32, and a normal f16.
+
+from Prim.Native.Nat use log2, suc, zero
+from RattleGenerated.Prelude use
+    Bool, bit_and, bit_or, cond, eqb, false, inl, inr, leb, ltb, not, refl, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌,
+    ◌<◌, ◌^◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.half.crate.proofs.Binade7 use mag7-low, mag7-mid
+from Rattle.half.specs use F64OfBF16, magnitude, weight
+from native.Bits use
+    bit_and-two-pow, bit_and-two-pow-sub-one, log2_self-le, lt-log2_self, test_bit_def, two-pow-le-two-pow, two-pow-pos
+from native.Nat use mul-le-mul_right, pow-add, pow-suc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- The sign, moved to the top of 64 bits, the pattern without it, and the digits.
+pub fields-v64 : (h : ℕ) → h < 2 ^ 16
+    → (bit_and h 32768 * 2 ^ 48 % 2 ^ 64 ≡ h / 2 ^ 15 * 2 ^ 63)
+      × (bit_and h 32767 ≡ h % 2 ^ 15)
+      × (bit_and (h % 2 ^ 15) 127 ≡ h % 2 ^ 7)
+fields-v64 h below =
+  let sign : bit_and h 32768 * 2 ^ 48 % 2 ^ 64 ≡ h / 2 ^ 15 * 2 ^ 63 = grind (bit_and-two-pow 15 h, test_bit_def h 15) in
+  let low : bit_and (h % 2 ^ 15) 127 ≡ h % 2 ^ 15 % 2 ^ 7 = bit_and-two-pow-sub-one 7 (h % 2 ^ 15) in
+  (sign, bit_and-two-pow-sub-one 15 h, low ∙ omega)
+
+-- What `leading_zeros` says of the digits of a subnormal f16.
+pub v64-lz : (m lz : ℕ) → 0 < m → m < 128 → log2 m + 1 + lz ≡ 64
+    → (63 - lz ≤ 6) × (2 ^ (63 - lz) ≤ m) × (m < 2 ^ suc (63 - lz))
+v64-lz m lz pos below sum =
+  let eq : log2 m ≡ 63 - lz = omega sum in
+  let le : 2 ^ (63 - lz) ≤ m = subst (λ v. 2 ^ v ≤ m) eq (log2_self-le m pos) in
+  let lt : m < 2 ^ suc (63 - lz) = subst (λ v. m < 2 ^ suc v) eq (lt-log2_self m) in
+  let c : (63 - lz ≤ 6) ⊎ (7 ≤ 63 - lz) = omega in
+  let small : 63 - lz ≤ 6 =
+    elim c [ | inl ok ↦ ok | inr big ↦ absurd (omega (two-pow-le-two-pow 7 (63 - lz) big, le, below)) ] in
+  (small, le, lt)
+
+-- A subnormal f16 with digits m, whose leading one is at p, becomes the f32 with the exponent's field p + 890.
+pub v64-sub : (m p : ℕ) → 2 ^ p ≤ m → m < 2 ^ suc p → p ≤ 6
+    → (4503599627370496 ≤ m * 2 ^ (52 - p)) × (m * 2 ^ (52 - p) < 9007199254740992)
+      × (magnitude 52 ((p + 890) * 4503599627370496 + (m * 2 ^ (52 - p) - 4503599627370496)) ≡ m * 2 ^ 941)
+v64-sub m p le lt small =
+  let pt : 2 ^ p * 2 ^ (52 - p) ≡ 4503599627370496 =
+    let e : p + (52 - p) ≡ 52 = omega small in sym (pow-add 2 p (52 - p)) ∙ ap (λ v. 2 ^ v) e in
+  let lo : 2 ^ p * 2 ^ (52 - p) ≤ m * 2 ^ (52 - p) = mul-le-mul_right (2 ^ (52 - p)) le in
+  let hi : suc m * 2 ^ (52 - p) ≤ 2 ^ suc p * 2 ^ (52 - p) = mul-le-mul_right (2 ^ (52 - p)) lt in
+  let hi2 : 2 ^ suc p * 2 ^ (52 - p) ≡ 2 ^ p * 2 * 2 ^ (52 - p) = ap (λ v. v * 2 ^ (52 - p)) (pow-suc 2 p) in
+  let tpos : 0 < 2 ^ (52 - p) = two-pow-pos (52 - p) in
+  let least : 4503599627370496 ≤ m * 2 ^ (52 - p) = omega (lo, pt) in
+  let most : m * 2 ^ (52 - p) < 9007199254740992 = omega (hi, hi2, pt, tpos) in
+  let field : ((p + 890) * 4503599627370496 + (m * 2 ^ (52 - p) - 4503599627370496)) / 4503599627370496 ≡ suc (p + 889) = omega (least, most) in
+  let digits : ((p + 890) * 4503599627370496 + (m * 2 ^ (52 - p) - 4503599627370496)) % 4503599627370496 ≡ m * 2 ^ (52 - p) - 4503599627370496 =
+    omega (least, most) in
+  let pw : 2 ^ (52 - p) * 2 ^ (p + 889) ≡ 2 ^ 941 =
+    let e : 52 - p + (p + 889) ≡ 941 = omega small in sym (pow-add 2 (52 - p) (p + 889)) ∙ ap (λ v. 2 ^ v) e in
+  let back : 4503599627370496 + (m * 2 ^ (52 - p) - 4503599627370496) ≡ m * 2 ^ (52 - p) = omega least in
+  let mag : magnitude 52 ((p + 890) * 4503599627370496 + (m * 2 ^ (52 - p) - 4503599627370496)) ≡ m * 2 ^ 941 =
+    ap (λ v. weight 52 v (((p + 890) * 4503599627370496 + (m * 2 ^ (52 - p) - 4503599627370496)) % 4503599627370496)) field
+      ∙ ap (λ v. (4503599627370496 + v) * 2 ^ (p + 889)) digits
+      ∙ ap (λ v. v * 2 ^ (p + 889)) back
+      ∙ omega
+      ∙ ap (λ v. m * v) pw
+  in
+  (least, most, mag)
+
+-- A normal f16 keeps its digits, and its exponent's field grows by 896.
+pub v64-normal : (e m : ℕ) → 1 ≤ e → m < 128
+    → magnitude 52 ((e + 896) * 4503599627370496 + m * 35184372088832) ≡ magnitude 7 (e * 128 + m) * 2 ^ 941
+v64-normal e m one below =
+  let moved : e * 128 + m ≡ (e - 1) * 128 + 128 + m = omega one in
+  let m16 : magnitude 7 (e * 128 + m) ≡ (128 + m) * 2 ^ (e - 1) =
+    ap (λ v. magnitude 7 v) moved ∙ mag7-mid (e - 1) m below in
+  let field : ((e + 896) * 4503599627370496 + m * 35184372088832) / 4503599627370496 ≡ suc (e + 895) = omega below in
+  let digits : ((e + 896) * 4503599627370496 + m * 35184372088832) % 4503599627370496 ≡ m * 35184372088832 = omega below in
+  let pw : 2 ^ (e + 895) ≡ 2 ^ (e - 1) * 2 ^ 896 =
+    let x : e + 895 ≡ (e - 1) + 896 = omega one in ap (λ v. 2 ^ v) x ∙ pow-add 2 (e - 1) 896 in
+  ap (λ v. weight 52 v (((e + 896) * 4503599627370496 + m * 35184372088832) % 4503599627370496)) field
+    ∙ ap (λ v. (4503599627370496 + v) * 2 ^ (e + 895)) digits
+    ∙ ap (λ v. (4503599627370496 + m * 35184372088832) * v) pw
+    ∙ omega
+    ∙ sym (ap (λ v. v * 2 ^ 941) m16)
+
+-- The last step of each branch: the sign, then the pattern below it.
+pub v64-finish : (h sign a res : ℕ) → h < 2 ^ 16 → sign ≡ h / 2 ^ 15 * 2 ^ 63 → res ≡ sign + a → a < 2 ^ 63
+    → (h % 2 ^ 15 < 32640 → (a < 9218868437227405312) × (magnitude 52 a ≡ magnitude 7 (h % 2 ^ 15) * 2 ^ 941))
+    → (32640 ≤ h % 2 ^ 15 → a ≡ 9218868437227405312 + bit_or (cond (eqb (h % 2 ^ 15) 32640) 0 2251799813685248) (h % 2 ^ 7 * 2 ^ 45))
+    → F64OfBF16 h res
+v64-finish h sign a res below sign-is res-is a-below finite special =
+  let low : res % 2 ^ 63 ≡ a = omega (sign-is, res-is, a-below) in
+  ( omega (sign-is, res-is, a-below)
+  , λ fin. subst (λ v. (v < 9218868437227405312) × (magnitude 52 v ≡ magnitude 7 (h % 2 ^ 15) * 2 ^ 941)) (sym low) (finite fin)
+  , λ big. low ∙ special big
+  )

@@ -1,0 +1,18 @@
+// Copyright 2026 The half-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Half-precision floats: `f16` of IEEE 754 and `bf16` of Google Brain, with the interface of the Rust crate `half`.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod bfloat16;
+mod binary16;
+mod convert;
+
+pub use bfloat16::bf16;
+pub use convert::{
+    bf16_bits_of_f32, bf16_bits_of_f64, f16_bits_of_f32, f16_bits_of_f64, f32_bits_of_bf16, f32_bits_of_f16,
+    f64_bits_of_bf16, f64_bits_of_f16, shift_round, shift_round64,
+};
+pub use binary16::f16;

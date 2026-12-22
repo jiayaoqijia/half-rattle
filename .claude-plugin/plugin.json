@@ -1,0 +1,12 @@
+{
+  "name": "half-rattle",
+  "version": "0.1.0",
+  "description": "Use half-rattle, proved 16-bit floats for Rattle: f16 and bf16, conversions from f32 and f64 rounded to nearest with ties to even, exact conversions back, and IEEE comparisons.",
+  "author": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "license": "GPL-3.0-only",
+  "homepage": "https://github.com/jiayaoqijia/half-rattle",
+  "repository": "https://github.com/jiayaoqijia/half-rattle"
+}

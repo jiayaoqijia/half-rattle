@@ -1,0 +1,173 @@
+-- Copyright 2026 The half-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What a bit pattern of a binary format stands for, and which pattern a conversion gives. Everything here is whole
+-- numbers: a value is counted in units of the least positive value of its format, and nothing is rounded.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Traits.PartialCmp use equal_on, of_order, order_on
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsPartialEquivalence, IsPartialOrder, Less, Ordering, nat_cmp
+from std.Option use none, some
+from RattleIeee.Bits use to_bits
+from RattleIeee.Float use Float, binary32, binary64
+from RattleGenerated.Prelude use
+    Bool, None, bit_or, Option, Some, cond, eqb, false, leb, ltb, not, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌,
+    ◌^◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+
+-- A pattern without its sign bit has an exponent field above `w` bits of digits. The field 0 counts as 1 and has no
+-- leading one; the field x + 1 has the leading one, and the weight 2 ^ x. So the least positive value is 1.
+abbrev pub weight : ℕ → ℕ → ℕ → ℕ
+weight w zero t = t
+weight w (suc x) t = (2 ^ w + t) * 2 ^ x
+
+-- The magnitude of a pattern h without its sign bit, in units of the least positive value. It grows by one unit, or
+-- by the unit of the next field, from each pattern to the next, also to the pattern of infinity, where it is what the
+-- next finite value would be.
+abbrev pub magnitude : ℕ → ℕ → ℕ
+magnitude w h = weight w (h / 2 ^ w) (h % 2 ^ w)
+
+-- Rounding to nearest, ties to even, as IEEE 754 says: h is the pattern whose magnitude is nearest to num / den, in
+-- units of the format's least value. Of two that are as near, it is the even pattern, whose last digit is 0. `top` is
+-- the pattern of infinity, which a value gets that is at least halfway from the largest finite value to the next
+-- power of two.
+abbrev pub Nearest : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Nearest w top num den h =
+    (h ≤ top)
+    × (0 < h → den * (magnitude w (h - 1) + magnitude w h) ≤ 2 * num)
+    × (0 < h → den * (magnitude w (h - 1) + magnitude w h) ≡ 2 * num → h % 2 ≡ 0)
+    × (h < top → 2 * num ≤ den * (magnitude w h + magnitude w (h + 1)))
+    × (h < top → 2 * num ≡ den * (magnitude w h + magnitude w (h + 1)) → h % 2 ≡ 0)
+
+-- The pattern of infinity, in a format of n bits with w bits of digits.
+abbrev pub infinity : ℕ → ℕ → ℕ
+infinity n w = (2 ^ (n - 1 - w) - 1) * 2 ^ w
+
+-- The pattern h of 16 bits, with wt bits of digits, that the pattern x of n bits, with ws bits of digits, becomes when
+-- it is narrowed. One unit of x's format is 2 ^ -c units of h's format. The sign stays, and a finite value is rounded.
+-- An infinity stays one, and a NaN stays a NaN: the first wt digits of its payload are kept, and the first of them is
+-- set.
+abbrev pub Narrows : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Narrows n ws wt c x h =
+    (h / 2 ^ 15 ≡ x / 2 ^ (n - 1))
+    × (x % 2 ^ (n - 1) < infinity n ws
+        → Nearest wt (infinity 16 wt) (magnitude ws (x % 2 ^ (n - 1))) (2 ^ c) (h % 2 ^ 15))
+    × (infinity n ws ≤ x % 2 ^ (n - 1)
+        → h % 2 ^ 15
+          ≡ infinity 16 wt
+            + bit_or (cond (eqb (x % 2 ^ (n - 1)) (infinity n ws)) 0 (2 ^ (wt - 1))) (x % 2 ^ ws / 2 ^ (ws - wt)))
+
+-- The four narrowings. An f32 counts in units of 2 ^ -149 and an f64 in units of 2 ^ -1074; an f16 counts in units of
+-- 2 ^ -24 and a bf16 in units of 2 ^ -133.
+abbrev pub F16OfF32 : ℕ → ℕ → Type 0
+F16OfF32 x h = Narrows 32 23 10 125 x h
+
+abbrev pub F16OfF64 : ℕ → ℕ → Type 0
+F16OfF64 x h = Narrows 64 52 10 1050 x h
+
+abbrev pub BF16OfF32 : ℕ → ℕ → Type 0
+BF16OfF32 x h = Narrows 32 23 7 16 x h
+
+abbrev pub BF16OfF64 : ℕ → ℕ → Type 0
+BF16OfF64 x h = Narrows 64 52 7 941 x h
+
+-- The pattern y of n bits, with wt bits of digits, that the pattern h of 16 bits, with ws bits of digits, becomes when
+-- it is widened. One unit of h's format is 2 ^ c units of y's format. Every value of h's format is one of y's, so
+-- nothing is rounded. An infinity stays one, and a NaN stays a NaN, with its payload in the first digits and the first
+-- digit set.
+abbrev pub Widens : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Widens n ws wt c h y =
+    (y / 2 ^ (n - 1) ≡ h / 2 ^ 15)
+    × (h % 2 ^ 15 < infinity 16 ws
+        → (y % 2 ^ (n - 1) < infinity n wt) × (magnitude wt (y % 2 ^ (n - 1)) ≡ magnitude ws (h % 2 ^ 15) * 2 ^ c))
+    × (infinity 16 ws ≤ h % 2 ^ 15
+        → y % 2 ^ (n - 1)
+          ≡ infinity n wt
+            + bit_or (cond (eqb (h % 2 ^ 15) (infinity 16 ws)) 0 (2 ^ (wt - 1))) (h % 2 ^ ws * 2 ^ (wt - ws)))
+
+-- The four widenings.
+abbrev pub F32OfF16 : ℕ → ℕ → Type 0
+F32OfF16 h y = Widens 32 10 23 125 h y
+
+abbrev pub F64OfF16 : ℕ → ℕ → Type 0
+F64OfF16 h y = Widens 64 10 52 1050 h y
+
+abbrev pub F32OfBF16 : ℕ → ℕ → Type 0
+F32OfBF16 h y = Widens 32 7 23 16 h y
+
+abbrev pub F64OfBF16 : ℕ → ℕ → Type 0
+F64OfBF16 h y = Widens 64 7 52 941 h y
+
+-- The whole number nearest to m / d, and of two that are as near the even one.
+abbrev pub half_even : ℕ → ℕ → ℕ
+half_even m d =
+    let q = m / d in
+    let r = m % d in cond (ltb d (2 * r) || (eqb (2 * r) d && eqb (q % 2) 1)) (q + 1) q
+
+-- ---- Comparisons
+
+-- `inf` is the pattern of infinity, without the sign. A pattern is a number unless it is a NaN, above `inf`.
+abbrev pub is_number : ℕ → ℕ → Bool
+is_number inf h = leb (h % 32768) inf
+
+-- The order of the values of numbers, as a whole number: negative patterns count down from 32768 and positive ones
+-- up, so both zeros have the key 32768.
+abbrev pub key : ℕ → ℕ
+key h = cond (leb 32768 h) (65536 - h) (32768 + h)
+
+-- The total order of IEEE 754, which `total_cmp` follows: by the pattern, with the negative ones reversed below.
+abbrev pub total_key : ℕ → ℕ
+total_key h = cond (leb 32768 h) (65535 - h) (32768 + h)
+
+abbrev pub less : ℕ → ℕ → ℕ → Bool
+less inf x y = is_number inf x && (is_number inf y && ltb (key x) (key y))
+
+abbrev pub equal : ℕ → ℕ → ℕ → Bool
+equal inf x y = is_number inf x && (is_number inf y && eqb (key x) (key y))
+
+abbrev pub from_tests : (less greater equal : Bool) → Option Ordering
+from_tests less greater equal =
+    cond less (some Less) (cond greater (some Greater) (cond equal (some Equal) none))
+
+abbrev pub compare : ℕ → ℕ → ℕ → Option Ordering
+compare inf x y = from_tests (less inf x y) (less inf y x) (equal inf x y)
+
+-- Laws of an order given by tests, as Rattle's library proves them for f32 and f64 (Apache-2.0).
+mod _ {A : Type 0} (lt eq : A → A → Bool) (number : A → Bool)
+    (one : (x y : A) → lt x y ≡ true → (lt y x ≡ false) × (number x ≡ true) × (number y ≡ true))
+    (neither : (x y : A) → eq x y ≡ (number x && (number y && (not (lt x y) && not (lt y x)))))
+    (through : (x y z : A) → number y ≡ true → lt x y ≡ false → lt y z ≡ false → lt x z ≡ false) where
+  by_less : IsPartialOrder eq λ x y. from_tests (lt x y) (lt y x) (eq x y)
+  by_less = record {
+    antisymm = λ x y. grind only (one x y, neither x y, neither y x);
+    trans = λ x y z p q. grind only (p, q, one y z, through x z y);
+    matches_eq = λ x y. grind only (neither x y);
+    congr = λ x y z e.
+        let forward : lt x z ≡ lt y z = grind only (e, neither x y, through x y z, through y x z) in
+        let back : lt z x ≡ lt z y = grind only (e, neither x y, through z x y, through z y x) in
+        let same : eq x z ≡ eq y z = grind only (e, forward, back, neither x y, neither x z, neither y z) in
+        grind only (forward, back, same);
+  }
+
+pub order : (inf : ℕ) → IsPartialOrder (equal inf) (compare inf)
+order inf = by_less (less inf) (equal inf) (is_number inf) (λ x y p. grind only (p)) (λ x y. grind)
+    (λ x y z n p q. grind only (n, p, q))
+
+-- The same, for a type whose values carry a pattern.
+pub order_by : (inf : ℕ) {A : Type 0} (part : A → ℕ)
+    → IsPartialOrder (λ x y. equal inf (part x) (part y)) (λ x y. compare inf (part x) (part y))
+order_by inf part = order_on part (order inf)
+
+pub equal_by : (inf : ℕ) {A : Type 0} (part : A → ℕ) → IsPartialEquivalence (λ x y. equal inf (part x) (part y))
+equal_by inf part = equal_on part (of_order (order inf))
+
+-- ---- Floats of Rust
+
+-- The bit pattern of an `f32` and of an `f64`, as `to_bits` gives it.
+abbrev pub of_f32 : Float → ℕ
+of_f32 = to_bits binary32
+
+abbrev pub of_f64 : Float → ℕ
+of_f64 = to_bits binary64
+
+abbrev pub cmp_keys : ℕ → ℕ → Ordering
+cmp_keys = nat_cmp

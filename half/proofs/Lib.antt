@@ -1,0 +1,120 @@
+-- Copyright 2026 The half-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Rounding
+pub mod Binade10
+pub mod Binade7
+pub mod NarrowH32
+pub mod NarrowH64
+pub mod NarrowB64
+pub mod NarrowB32
+pub mod AnswersH32
+pub mod AnswersH64
+pub mod AnswersB64
+pub mod AnswersB32
+pub mod WidenW32
+pub mod AnswersW32
+pub mod WidenW64
+pub mod AnswersW64
+pub mod WidenV64
+pub mod AnswersV64
+pub mod WidenV32
+pub mod AnswersV32
+pub mod Types
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, bit_and, bit_or, cond, eqb, false, inl, inr, leb, ltb, not, refl, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌,
+    ◌<◌, ◌^◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_powers
+from Rattle.half.crate.needs use
+    convert-shift_round-overflow_mul-rest-goal, convert-shift_round-overflow_sub-rest-goal, convert-shift_round-returns-goal,
+    convert-shift_round64-overflow_mul-rest-goal, convert-shift_round64-overflow_sub-rest-goal, convert-shift_round64-returns-goal
+from Rattle.half.specs use Nearest, half_even, magnitude
+from native.Bits use bit_and-two-pow-sub-one, bit_or-lt-two-pow, two-pow-le-two-pow, two-pow-pos
+from native.Nat use mod-lt
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- What `& 0x7FFF` keeps of a pattern of 16 bits.
+pub and-low15 : (h : ℕ) → bit_and h 32767 ≡ h % 32768
+and-low15 h = bit_and-two-pow-sub-one 15 h
+
+pub ruleset default_tactic = (auto, and-low15)
+
+-- `1 << k` and the mask below it.
+pub unit-is : (k : ℕ) → k ≤ 31 → (1 * 2 ^ k) % 2 ^ 32 ≡ 2 ^ k
+unit-is k small = let p : 2 ^ k ≤ 2 ^ 31 = two-pow-le-two-pow k 31 small in omega p
+
+pub convert-shift_round-overflow_sub-rest {𝓁} : convert-shift_round-overflow_sub-rest-goal {𝓁}
+convert-shift_round-overflow_sub-rest known =
+  let u : known.unit.result ≡ 2 ^ known.args.k = known.unit.is ∙ unit-is known.args.k known.requires.small in
+  omega (u, two-pow-pos known.args.k)
+
+pub convert-shift_round-overflow_mul-rest {𝓁} : convert-shift_round-overflow_mul-rest-goal {𝓁}
+convert-shift_round-overflow_mul-rest known =
+  let u : known.unit.result ≡ 2 ^ known.args.k = known.unit.is ∙ unit-is known.args.k known.requires.small in
+  let r : known.rest.result ≡ known.args.m % 2 ^ known.args.k =
+    known.rest.is ∙ ap (λ v. bit_and known.args.m (v - 1)) u ∙ bit_and-two-pow-sub-one known.args.k known.args.m in
+  let lt : known.args.m % 2 ^ known.args.k < 2 ^ known.args.k = mod-lt known.args.m (two-pow-pos known.args.k) in
+  let p : 2 ^ known.args.k ≤ 2 ^ 31 = two-pow-le-two-pow known.args.k 31 known.requires.small in
+  omega (r, lt, p)
+
+pub convert-shift_round-returns {𝓁} : convert-shift_round-returns-goal {𝓁}
+convert-shift_round-returns known =
+  let u : known.unit.result ≡ 2 ^ known.args.k = known.unit.is ∙ unit-is known.args.k known.requires.small in
+  let r : known.rest.result ≡ known.args.m % 2 ^ known.args.k =
+    known.rest.is ∙ ap (λ v. bit_and known.args.m (v - 1)) u ∙ bit_and-two-pow-sub-one known.args.k known.args.m in
+  let qb : bit_and known.q.result 1 ≡ known.q.result % 2 = bit_and-two-pow-sub-one 1 known.q.result in
+  elim known.after-if-rest-unit.branch [
+    | inl way ↦
+        elim way.after-if-rest-unit-2.branch [
+          | inl w2 ↦ grind (way.value-is, w2.if-rest-unit.is, u, r, known.q.is)
+          | inr w2 ↦ grind (way.value-is, w2.if-rest-unit-else-rest-unit.is, w2.if-q-eq1.is, qb, u, r, known.q.is)
+        ]
+    | inr way ↦
+        elim way.not-then-rest-unit.branch [
+          | inl w2 ↦ grind (way.value-is, way.if-rest-unit.is, w2.if-rest-unit-else-rest-unit.is, u, r, known.q.is)
+          | inr w2 ↦ grind (way.value-is, way.if-rest-unit.is, w2.if-q-eq1.is, qb, u, r, known.q.is)
+        ]
+  ]
+
+-- The same for 64 bits.
+pub unit-is64 : (k : ℕ) → k ≤ 63 → (1 * 2 ^ k) % 2 ^ 64 ≡ 2 ^ k
+unit-is64 k small = let p : 2 ^ k ≤ 2 ^ 63 = two-pow-le-two-pow k 63 small in omega p
+
+pub convert-shift_round64-overflow_sub-rest {𝓁} : convert-shift_round64-overflow_sub-rest-goal {𝓁}
+convert-shift_round64-overflow_sub-rest known =
+  let u : known.unit.result ≡ 2 ^ known.args.k = known.unit.is ∙ unit-is64 known.args.k known.requires.small in
+  omega (u, two-pow-pos known.args.k)
+
+pub convert-shift_round64-overflow_mul-rest {𝓁} : convert-shift_round64-overflow_mul-rest-goal {𝓁}
+convert-shift_round64-overflow_mul-rest known =
+  let u : known.unit.result ≡ 2 ^ known.args.k = known.unit.is ∙ unit-is64 known.args.k known.requires.small in
+  let r : known.rest.result ≡ known.args.m % 2 ^ known.args.k =
+    known.rest.is ∙ ap (λ v. bit_and known.args.m (v - 1)) u ∙ bit_and-two-pow-sub-one known.args.k known.args.m in
+  let lt : known.args.m % 2 ^ known.args.k < 2 ^ known.args.k = mod-lt known.args.m (two-pow-pos known.args.k) in
+  let p : 2 ^ known.args.k ≤ 2 ^ 63 = two-pow-le-two-pow known.args.k 63 known.requires.small in
+  omega (r, lt, p)
+
+pub convert-shift_round64-returns {𝓁} : convert-shift_round64-returns-goal {𝓁}
+convert-shift_round64-returns known =
+  let u : known.unit.result ≡ 2 ^ known.args.k = known.unit.is ∙ unit-is64 known.args.k known.requires.small in
+  let r : known.rest.result ≡ known.args.m % 2 ^ known.args.k =
+    known.rest.is ∙ ap (λ v. bit_and known.args.m (v - 1)) u ∙ bit_and-two-pow-sub-one known.args.k known.args.m in
+  let qb : bit_and known.q.result 1 ≡ known.q.result % 2 = bit_and-two-pow-sub-one 1 known.q.result in
+  elim known.after-if-rest-unit.branch [
+    | inl way ↦
+        elim way.after-if-rest-unit-2.branch [
+          | inl w2 ↦ grind (way.value-is, w2.if-rest-unit.is, u, r, known.q.is)
+          | inr w2 ↦ grind (way.value-is, w2.if-rest-unit-else-rest-unit.is, w2.if-q-eq1.is, qb, u, r, known.q.is)
+        ]
+    | inr way ↦
+        elim way.not-then-rest-unit.branch [
+          | inl w2 ↦ grind (way.value-is, way.if-rest-unit.is, w2.if-rest-unit-else-rest-unit.is, u, r, known.q.is)
+          | inr w2 ↦ grind (way.value-is, way.if-rest-unit.is, w2.if-q-eq1.is, qb, u, r, known.q.is)
+        ]
+  ]
+

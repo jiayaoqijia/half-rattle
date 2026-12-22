@@ -1,0 +1,213 @@
+// Copyright 2026 The half-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Conversions between bit patterns, in whole numbers.
+
+/// The whole number nearest to m / 2 ^ k. Of two that are as near, the even one.
+#[inline]
+pub const fn shift_round(m: u32, k: u32) -> u32
+    requires positive { 1 ≤ k }
+    requires small { k ≤ 31 }
+    ensures { result ≡ specs.half_even m (2 ^ k) }
+{
+    let q = m >> k;
+    let unit = 1 << k;
+    let rest = m & (unit - 1);
+    if 2 * rest > unit || (2 * rest == unit && (q & 1) == 1) {
+        q + 1
+    } else {
+        q
+    }
+}
+
+/// The same for 64 bits.
+#[inline]
+pub const fn shift_round64(m: u64, k: u32) -> u64
+    requires positive { 1 ≤ k }
+    requires small { k ≤ 63 }
+    ensures { result ≡ specs.half_even m (2 ^ k) }
+{
+    let q = m >> k;
+    let unit = 1 << k;
+    let rest = m & (unit - 1);
+    if 2 * rest > unit || (2 * rest == unit && (q & 1) == 1) {
+        q + 1
+    } else {
+        q
+    }
+}
+
+/// The pattern of the f16 nearest to the f32 with pattern `x`.
+pub const fn f16_bits_of_f32(x: u32) -> u16
+    ensures { specs.F16OfF32 x result }
+{
+    let sign = ((x >> 16) & 0x8000) as u16;
+    let a = x & 0x7fffffff;
+    let e = a >> 23;
+    let man = a & 0x7fffff;
+    if e == 255 {
+        let quiet: u16 = if man == 0 { 0 } else { 0x200 };
+        return sign + 0x7c00 + (quiet | (man >> 13) as u16);
+    }
+    if e >= 143 {
+        return sign + 0x7c00;
+    }
+    if e <= 112 {
+        if e < 102 {
+            return sign;
+        }
+        let r = shift_round(man + 0x800000, 126 - e);
+        return sign + r as u16;
+    }
+    let r = shift_round(man + 0x800000, 13);
+    sign + ((e - 113) * 1024 + r) as u16
+}
+
+/// The pattern of the f16 nearest to the f64 with pattern `x`.
+pub const fn f16_bits_of_f64(x: u64) -> u16
+    ensures { specs.F16OfF64 x result }
+{
+    let sign = ((x >> 48) & 0x8000) as u16;
+    let a = x & 0x7fffffffffffffff;
+    let e = a >> 52;
+    let man = a & 0xfffffffffffff;
+    if e == 2047 {
+        let quiet: u16 = if man == 0 { 0 } else { 0x200 };
+        return sign + 0x7c00 + (quiet | (man >> 42) as u16);
+    }
+    if e >= 1039 {
+        return sign + 0x7c00;
+    }
+    if e <= 1008 {
+        if e < 998 {
+            return sign;
+        }
+        let r = shift_round64(man + 0x10000000000000, (1051 - e) as u32);
+        return sign + r as u16;
+    }
+    let r = shift_round64(man + 0x10000000000000, 42);
+    sign + ((e - 1009) * 1024 + r) as u16
+}
+
+/// The pattern of the bf16 nearest to the f64 with pattern `x`.
+pub const fn bf16_bits_of_f64(x: u64) -> u16
+    ensures { specs.BF16OfF64 x result }
+{
+    let sign = ((x >> 48) & 0x8000) as u16;
+    let a = x & 0x7fffffffffffffff;
+    let e = a >> 52;
+    let man = a & 0xfffffffffffff;
+    if e == 2047 {
+        let quiet: u16 = if man == 0 { 0 } else { 0x40 };
+        return sign + 0x7f80 + (quiet | (man >> 45) as u16);
+    }
+    if e >= 1151 {
+        return sign + 0x7f80;
+    }
+    if e <= 896 {
+        if e < 889 {
+            return sign;
+        }
+        let r = shift_round64(man + 0x10000000000000, (942 - e) as u32);
+        return sign + r as u16;
+    }
+    let r = shift_round64(man + 0x10000000000000, 45);
+    sign + ((e - 897) * 128 + r) as u16
+}
+
+/// The pattern of the bf16 nearest to the f32 with pattern `x`. The f32's pattern is rounded as it stands: its last
+/// 16 bits go, and a carry may raise the exponent.
+pub const fn bf16_bits_of_f32(x: u32) -> u16
+    ensures { specs.BF16OfF32 x result }
+{
+    let sign = ((x >> 16) & 0x8000) as u16;
+    let a = x & 0x7FFF_FFFF;
+    if a > 0x7F80_0000 {
+        let man = a & 0x7F_FFFF;
+        return sign + 0x7F80 + ((man >> 16) as u16 | 0x40);
+    }
+    sign + shift_round(a, 16) as u16
+}
+
+/// The pattern of the f32 that the f16 with pattern `h` is. No digit is lost.
+pub const fn f32_bits_of_f16(h: u16) -> u32
+    ensures { specs.F32OfF16 h result }
+{
+    let x = h as u32;
+    let sign = (x & 0x8000) << 16;
+    let a = x & 0x7FFF;
+    let e = a >> 10;
+    let man = a & 0x3FF;
+    if e == 31 {
+        let quiet: u32 = if man == 0 { 0 } else { 0x40_0000 };
+        return sign + 0x7F80_0000 + (quiet | (man << 13));
+    }
+    if e == 0 {
+        if man == 0 {
+            return sign;
+        }
+        let p = 31 - man.leading_zeros();
+        return sign + ((p + 103) << 23) + ((man << (23 - p)) - 0x80_0000);
+    }
+    sign + ((e + 112) << 23) + (man << 13)
+}
+
+/// The pattern of the f64 that the f16 with pattern `h` is. No digit is lost.
+pub const fn f64_bits_of_f16(h: u16) -> u64
+    ensures { specs.F64OfF16 h result }
+{
+    let x = h as u64;
+    let sign = (x & 0x8000) << 48;
+    let a = x & 0x7FFF;
+    let e = a >> 10;
+    let man = a & 0x3ff;
+    if e == 31 {
+        let quiet: u64 = if man == 0 { 0 } else { 0x8000000000000 };
+        return sign + 0x7ff0000000000000 + (quiet | (man << 42));
+    }
+    if e == 0 {
+        if man == 0 {
+            return sign;
+        }
+        let p = (63 - man.leading_zeros()) as u64;
+        return sign + ((p + 999) << 52) + ((man << (52 - p)) - 0x10000000000000);
+    }
+    sign + ((e + 1008) << 52) + (man << 42)
+}
+
+/// The pattern of the f64 that the bf16 with pattern `h` is. No digit is lost.
+pub const fn f64_bits_of_bf16(h: u16) -> u64
+    ensures { specs.F64OfBF16 h result }
+{
+    let x = h as u64;
+    let sign = (x & 0x8000) << 48;
+    let a = x & 0x7FFF;
+    let e = a >> 7;
+    let man = a & 0x7f;
+    if e == 255 {
+        let quiet: u64 = if man == 0 { 0 } else { 0x8000000000000 };
+        return sign + 0x7ff0000000000000 + (quiet | (man << 45));
+    }
+    if e == 0 {
+        if man == 0 {
+            return sign;
+        }
+        let p = (63 - man.leading_zeros()) as u64;
+        return sign + ((p + 890) << 52) + ((man << (52 - p)) - 0x10000000000000);
+    }
+    sign + ((e + 896) << 52) + (man << 45)
+}
+
+/// The pattern of the f32 that the bf16 with pattern `h` is: its 16 bits followed by 16 zeros, and the first digit of
+/// a NaN set.
+pub const fn f32_bits_of_bf16(h: u16) -> u32
+    ensures { specs.F32OfBF16 h result }
+{
+    let x = h as u32;
+    let sign = (x & 0x8000) << 16;
+    let a = x & 0x7FFF;
+    if a > 0x7F80 {
+        return sign + 0x7F80_0000 + (0x40_0000 | ((a & 0x7F) << 16));
+    }
+    sign + (a << 16)
+}

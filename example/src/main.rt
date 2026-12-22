@@ -1,0 +1,35 @@
+// Copyright 2026 The half-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Storing floats in half the space, and a proof of what comes back.
+
+#![targets("x86_64-linux")]
+
+use half::{bf16, f16};
+
+ghost { from Rattle.half.specs use F16OfF32, F32OfF16, of_f32 };
+
+/// An f32 kept as an f16 and read back: the f16 is the nearest one to it, and what comes back has the f16's value.
+#[total]
+pub fn stored(x: f32) -> f32
+    ensures { (h : ℕ) × F16OfF32 (of_f32 x) h × F32OfF16 h (of_f32 result) }
+{
+    f16::from_f32(x).to_f32()
+}
+
+#[unconfined]
+fn main() {
+    let third = f16::from_f32(1.0 / 3.0);
+    assert!(third.to_bits() == 0x3555);
+    assert!(f16::from_f32(65520.0) == f16::INFINITY);
+    assert!(f16::from_f32(65519.0) == f16::MAX);
+    assert!(f16::from_f64(1.0 + 1.0 / 2048.0).to_bits() == 0x3C00);
+    assert!(f16::NAN != f16::NAN);
+    assert!(f16::from_bits(0x8000) == f16::ZERO);
+    assert!(f16::MIN_POSITIVE_SUBNORMAL.to_f32() == 1.0 / 16777216.0);
+    println!("1/3 as an f16 is {} ({:#06x})", third.to_f32(), third.to_bits());
+    println!("and as a bf16 is {}", bf16::from_f32(1.0 / 3.0).to_f32());
+    println!("0.1 kept as an f16 comes back as {}", stored(0.1));
+    let sum = f16::ONE + f16::from_f32(0.5);
+    println!("1 + 0.5 = {}", f32::from(sum));
+}

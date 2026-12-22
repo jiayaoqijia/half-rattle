@@ -1,0 +1,33 @@
+-- Copyright 2026 The half-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- From a bf16 to an f32: the pattern moves up by 16 bits, and so does the magnitude.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, bit_and, bit_or, cond, eqb, false, inl, inr, leb, ltb, not, refl, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌,
+    ◌<◌, ◌^◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.half.specs use F32OfBF16, magnitude, weight
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub weight-shift : (e t : ℕ) → weight 23 e (t * 65536) ≡ weight 7 e t * 65536
+weight-shift zero t = refl
+weight-shift (suc x) t = omega
+
+pub v32-mag : (a : ℕ) → magnitude 23 (a * 65536) ≡ magnitude 7 a * 65536
+v32-mag a =
+  let field : a * 65536 / 8388608 ≡ a / 128 = omega in
+  let digits : a * 65536 % 8388608 ≡ a % 128 * 65536 = omega in
+  ap (λ v. weight 23 v (a * 65536 % 8388608)) field ∙ ap (λ v. weight 23 (a / 128) v) digits
+    ∙ weight-shift (a / 128) (a % 128)
+
+pub v32-finish : (h sign a res : ℕ) → h < 2 ^ 16 → sign ≡ h / 2 ^ 15 * 2 ^ 31 → res ≡ sign + a → a < 2 ^ 31
+    → (h % 2 ^ 15 < 32640 → (a < 2139095040) × (magnitude 23 a ≡ magnitude 7 (h % 2 ^ 15) * 2 ^ 16))
+    → (32640 ≤ h % 2 ^ 15 → a ≡ 2139095040 + bit_or (cond (eqb (h % 2 ^ 15) 32640) 0 4194304) (h % 2 ^ 7 * 2 ^ 16))
+    → F32OfBF16 h res
+v32-finish h sign a res below sign-is res-is a-below finite special =
+  let low : res % 2 ^ 31 ≡ a = omega (sign-is, res-is, a-below) in
+  ( omega (sign-is, res-is, a-below)
+  , λ fin. subst (λ v. (v < 2139095040) × (magnitude 23 v ≡ magnitude 7 (h % 2 ^ 15) * 2 ^ 16)) (sym low) (finite fin)
+  , λ big. low ∙ special big
+  )

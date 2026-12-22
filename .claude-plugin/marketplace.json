@@ -1,0 +1,15 @@
+{
+  "name": "half-rattle",
+  "owner": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "description": "Use half-rattle, proved 16-bit floats for Rattle: f16 and bf16, conversions from f32 and f64 rounded to nearest with ties to even, exact conversions back, and IEEE comparisons.",
+  "plugins": [
+    {
+      "name": "half-rattle",
+      "source": "./",
+      "description": "Use half-rattle, proved 16-bit floats for Rattle: f16 and bf16, conversions from f32 and f64 rounded to nearest with ties to even, exact conversions back, and IEEE comparisons."
+    }
+  ]
+}

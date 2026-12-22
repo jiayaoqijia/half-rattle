@@ -1,0 +1,63 @@
+-- Copyright 2026 The half-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod AnswersV32 ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, bit_and, bit_or, cond, eqb, false, inl, inr, leb, ltb, not, refl, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌,
+    ◌<◌, ◌^◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.half.crate.needs use
+    convert-f32_bits_of_bf16-overflow_add-result-then-a-gt32640-goal, convert-f32_bits_of_bf16-returns-goal,
+    convert-f32_bits_of_bf16-returns-then-a-gt32640-goal
+from Rattle.half.crate.proofs.WidenV32 use v32-finish, v32-mag
+from Rattle.half.crate.proofs.WidenW32 use fields-w32
+from native.Bits use bit_and-two-pow-sub-one, bit_or-lt-two-pow
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub v32-split : (h x sign a : ℕ) → h < 2 ^ 16 → x ≡ h → sign ≡ bit_and x 32768 * 2 ^ 16 % 2 ^ 32
+    → a ≡ bit_and x 32767 → (sign ≡ h / 2 ^ 15 * 2 ^ 31) × (a ≡ h % 2 ^ 15) × (bit_and a 127 ≡ h % 2 ^ 7)
+v32-split h x sign a below x-is sign-is a-is =
+  let f = fields-w32 h below in
+  let a2 : a ≡ h % 2 ^ 15 = a-is ∙ ap (λ v. bit_and v 32767) x-is ∙ f.1 in
+  (sign-is ∙ ap (λ v. bit_and v 32768 * 2 ^ 16 % 2 ^ 32) x-is ∙ f.0, a2, bit_and-two-pow-sub-one 7 a ∙ omega a2)
+
+pub convert-f32_bits_of_bf16-overflow_add-result-then-a-gt32640 {𝓁} : convert-f32_bits_of_bf16-overflow_add-result-then-a-gt32640-goal {𝓁}
+convert-f32_bits_of_bf16-overflow_add-result-then-a-gt32640 known =
+  let p = v32-split known.args.h known.x.result known.sign.result known.a.result known.ranges.h known.x.is known.sign.is
+            known.a.is in
+  let o : bit_or 4194304 (bit_and known.a.result 127 * 2 ^ 16 % 2 ^ 32) < 2 ^ 23 =
+    bit_or-lt-two-pow 23 4194304 (bit_and known.a.result 127 * 2 ^ 16 % 2 ^ 32) omega (omega p.2) in
+  omega (o, p.0)
+
+pub convert-f32_bits_of_bf16-returns-then-a-gt32640 {𝓁} : convert-f32_bits_of_bf16-returns-then-a-gt32640-goal {𝓁}
+convert-f32_bits_of_bf16-returns-then-a-gt32640 known =
+  let p = v32-split known.args.h known.x.result known.sign.result known.a.result known.ranges.h known.x.is known.sign.is
+            known.a.is in
+  let o : bit_or 4194304 (bit_and known.a.result 127 * 2 ^ 16 % 2 ^ 32) < 2 ^ 23 =
+    bit_or-lt-two-pow 23 4194304 (bit_and known.a.result 127 * 2 ^ 16 % 2 ^ 32) omega (omega p.2) in
+  let q : cond (eqb (known.args.h % 2 ^ 15) 32640) 0 4194304 ≡ 4194304 = grind (p.1, known.if-a-gt32640.is) in
+  let d : bit_and known.a.result 127 * 2 ^ 16 % 2 ^ 32 ≡ known.args.h % 2 ^ 7 * 2 ^ 16 = omega p.2 in
+  v32-finish known.args.h known.sign.result (2139095040 + bit_or 4194304 (bit_and known.a.result 127 * 2 ^ 16 % 2 ^ 32))
+    ((known.sign.result + 2139095040) + bit_or 4194304 (bit_and known.a.result 127 * 2 ^ 16 % 2 ^ 32))
+    known.ranges.h p.0 omega (omega o)
+    (λ fin. absurd (omega (p.1, fin, known.if-a-gt32640.is)))
+    (λ big. ap (λ v. 2139095040 + bit_or v (bit_and known.a.result 127 * 2 ^ 16 % 2 ^ 32)) (sym q)
+              ∙ ap (λ v. 2139095040 + bit_or (cond (eqb (known.args.h % 2 ^ 15) 32640) 0 4194304) v) d)
+
+pub convert-f32_bits_of_bf16-returns {𝓁} : convert-f32_bits_of_bf16-returns-goal {𝓁}
+convert-f32_bits_of_bf16-returns known =
+  let p = v32-split known.args.h known.x.result known.sign.result known.a.result known.ranges.h known.x.is known.sign.is
+            known.a.is in
+  let most : known.args.h % 2 ^ 15 ≤ 32640 = omega (p.1, known.if-a-gt32640.is) in
+  let shifted : known.a.result * 2 ^ 16 % 2 ^ 32 ≡ known.args.h % 2 ^ 15 * 65536 = omega (p.1, most) in
+  v32-finish known.args.h known.sign.result (known.args.h % 2 ^ 15 * 65536)
+    (known.sign.result + known.a.result * 2 ^ 16 % 2 ^ 32) known.ranges.h p.0 (omega shifted) (omega most)
+    (λ fin. (omega fin, v32-mag (known.args.h % 2 ^ 15)))
+    (λ big.
+      let inf : known.args.h % 2 ^ 15 ≡ 32640 = omega (big, most) in
+      let low : known.args.h % 2 ^ 7 ≡ 0 = omega inf in
+      ap (λ v. v * 65536) inf
+        ∙ sym (ap (λ v. 2139095040 + bit_or (cond (eqb v 32640) 0 4194304) (known.args.h % 2 ^ 7 * 2 ^ 16)) inf
+               ∙ ap (λ v. 2139095040 + bit_or (cond (eqb 32640 32640) 0 4194304) (v * 2 ^ 16)) low))

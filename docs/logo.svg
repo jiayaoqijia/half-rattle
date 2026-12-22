@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="half-rattle: the three fields of a 16-bit float, sign, exponent and digits, above a check mark, between brackets">
+  <rect width="128" height="128" rx="28" fill="#16213a"/>
+  <g fill="none" stroke="#4f6fa8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M26 34 H16 V94 H26"/>
+    <path d="M102 34 H112 V94 H102"/>
+  </g>
+  <g fill="none" stroke="#7fa7ff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M36 40 H38"/>
+    <path d="M48 40 H60"/>
+    <path d="M70 40 H92"/>
+    <path d="M48 58 H60"/>
+    <path d="M70 58 H80"/>
+  </g>
+  <path d="M50 88 L60 98 L79 77" fill="none" stroke="#5fe3a1" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
